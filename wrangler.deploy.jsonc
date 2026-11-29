@@ -6,6 +6,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
+  "vars": {
+    "CF_ACCESS_TEAM_DOMAIN": "https://wispy-band-8284.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "464e2c46ac6f84d97100ebadd734155fae7723d2fd4c2bd9f3a28d7c8375f025"
+  },
   "no_bundle": true,
   "rules": [
     {
