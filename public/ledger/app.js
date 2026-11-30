@@ -68,12 +68,20 @@
   let cloudStatus = 'Connecting to online ledger…';
   let currentUserRole = 'operator';
   let currentUserEmail = '';
+  let dashboardKey = '';
+  let dashboardRequest = 0;
 
   function isAdmin() { return currentUserRole === 'admin'; }
   function canView(view) { return isAdmin() || !['dashboard', 'settings'].includes(view); }
 
   function applyRoleUi() {
     if (!hasDOM) return;
+    if (!isAdmin()) {
+      ++dashboardRequest; // Discard any late report from a previous Admin session.
+      dashboardKey = '';
+      $('#dashboardPanel').replaceChildren();
+      $('#dashboardStatus').textContent = '';
+    }
     document.body.dataset.role = currentUserRole;
     $$('[data-admin-only]').forEach(element => { element.hidden = !isAdmin(); });
     const pill = $('#userRolePill');
@@ -122,11 +130,13 @@
         throw error;
       }
       cloudRevision = Number(result.revision || cloudRevision);
-      if (result.role) currentUserRole = result.role === 'admin' ? 'admin' : 'operator';
+      if (isAdmin() && result.role !== 'admin') { currentUserRole = 'operator'; applyRoleUi(); }
+      if (isAdmin() && activeView === 'dashboard') renderDashboard();
       cloudStatus = 'Saved online · shared';
     } catch (error) {
       console.warn(error);
-      if (error.status === 403) {
+      if (error.status === 401 || error.status === 403) {
+        currentUserRole = 'operator'; applyRoleUi();
         restoreOnlineCopy = true;
         cloudStatus = 'Change blocked by access role';
         toast(error.message);
@@ -159,7 +169,7 @@
       cloudStatus = 'Saved online · shared';
     } catch (error) {
       console.warn(error); cloudStatus = navigator.onLine ? 'Could not reach online ledger' : 'Offline · local copy safe';
-      if (initial) applyRoleUi();
+      if (initial || isAdmin()) { currentUserRole = 'operator'; applyRoleUi(); }
     }
     updateConnection();
   }
@@ -245,7 +255,6 @@
   function seedFormDates() {
     const first = `${currentMonth()}-01`;
     const today = todayISO();
-    $('#dashboardMonth').value ||= currentMonth();
     $$('form:not(#supplyPauseForm) input[name="startDate"]').forEach(input => { if (!input.value) input.value = first; });
     $$('form:not(#supplyPauseForm) input[name="endDate"]').forEach(input => { if (!input.value) input.value = today; });
     const paymentDate = $('#paymentForm [name="date"]');
@@ -281,6 +290,7 @@
     $$('.view').forEach(section => section.classList.toggle('active', section.dataset.page === view));
     $$('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === view));
     if (view === 'invoices') { renderInvoiceArea(); renderBatchBills(); }
+    if (view === 'dashboard') renderDashboard();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -377,31 +387,62 @@
     } catch (error) { toast(error.message); }
   }
 
-  function renderDashboard() {
+  async function renderDashboard() {
+    if (!isAdmin() || activeView !== 'dashboard') return;
     const month = $('#dashboardMonth')?.value || currentMonth();
-    const entries = state.entries.filter(entry => entry.date.startsWith(month));
-    const payments = Core.paymentRecords(state, 'all', month);
-    const due = entries.reduce((sum, entry) => sum + Number(entry.amount), 0) - payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
-    const milk = entries.filter(entry => entry.item === 'Milk').reduce((sum, entry) => sum + (entry.unit === 'ml' ? Number(entry.quantity) / 1000 : entry.unit === 'L' ? Number(entry.quantity) : 0), 0);
-    const activeCustomers = new Set(entries.map(entry => entry.customerId)).size;
-    $('#metricDue').textContent = money(Math.max(0, due));
+    const key = `${currentUserEmail}:${cloudRevision}:${month}`;
+    if (key === dashboardKey) return;
+    dashboardKey = key;
+    const request = ++dashboardRequest;
+    const panel = $('#dashboardPanel'), status = $('#dashboardStatus');
+    const needsPanel = !panel.firstElementChild;
+    status.textContent = 'Loading dashboard…';
+    status.hidden = false;
+    try {
+      const query = new URLSearchParams({ month, panel: needsPanel ? '1' : '0' });
+      const response = await fetch(`/api/dashboard?${query}`, { cache: 'no-store' });
+      if (request !== dashboardRequest || !isAdmin()) return;
+      if (response.status === 401 || response.status === 403 || response.redirected) {
+        currentUserRole = 'operator'; applyRoleUi(); return;
+      }
+      if (!response.ok) throw new Error('Dashboard unavailable');
+      const report = await response.json();
+      if (request !== dashboardRequest || !isAdmin()) return;
+      if (needsPanel) {
+        if (typeof report.panel !== 'string') throw new Error('Dashboard unavailable');
+        panel.innerHTML = report.panel; // Static panel supplied only by the Admin endpoint.
+        $('#dashboardMonth').value = month;
+        $('#dashboardMonth').addEventListener('change', renderDashboard);
+        $('#quickBulkForm').addEventListener('submit', event => { event.preventDefault(); if (isAdmin()) addBulkEntries(event.currentTarget); });
+        renderCustomerSelects(); seedFormDates();
+      }
+      paintDashboard(report);
+      panel.hidden = false;
+      status.hidden = true;
+    } catch (error) {
+      if (request !== dashboardRequest) return;
+      panel.hidden = true;
+      dashboardKey = '';
+      status.textContent = 'Could not load the online dashboard. Select Dashboard to retry.';
+    }
+  }
+
+  function paintDashboard({ month, due, milk, activeCustomers, payments, pendingBottles, pendingCustomers, sampleVisible, latest }) {
+    $('#metricDue').textContent = money(due);
     $('#metricMilk').textContent = `${number(milk)} L`;
     $('#metricCustomers').textContent = activeCustomers;
-    $('#metricPayments').textContent = money(payments.reduce((sum, payment) => sum + Number(payment.amount), 0));
+    $('#metricPayments').textContent = money(payments);
     $('#metricMonth').textContent = monthLabel(month);
     $$('[data-dashboard-period]').forEach(element => { element.textContent = monthLabel(month); });
     $('#metricCustomersPeriod').textContent = `With entries in ${monthLabel(month)}`;
     $('#dashboardEntriesTitle').textContent = `Entries for ${monthLabel(month)}`;
-    const pendingBottles = pendingBottleEntries();
-    const pendingCustomers = new Set(pendingBottles.map(entry => entry.customerId)).size;
-    $('#dashboardPendingBottles').textContent = `${pendingBottles.length} bottle${pendingBottles.length === 1 ? '' : 's'} pending`;
-    $('#dashboardBottleHelp').textContent = pendingBottles.length ? `From ${pendingCustomers} customer${pendingCustomers === 1 ? '' : 's'} · tap to update returns.` : 'All tracked bottles have been returned.';
-    $('#bottleSummary').classList.toggle('all-clear', !pendingBottles.length);
+    $('#dashboardPendingBottles').textContent = `${pendingBottles} bottle${pendingBottles === 1 ? '' : 's'} pending`;
+    $('#dashboardBottleHelp').textContent = pendingBottles ? `From ${pendingCustomers} customer${pendingCustomers === 1 ? '' : 's'} · tap to update returns.` : 'All tracked bottles have been returned.';
+    $('#bottleSummary').classList.toggle('all-clear', !pendingBottles);
     const hour = new Date().getHours();
     $('#dashboardGreeting').textContent = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-    $('#sampleBanner').hidden = !state.sampleVisible;
-    const latest = [...entries].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt).slice(0, 7);
-    $('#recentEntries').innerHTML = latest.length ? latest.map(entry => { const d = parseDate(entry.date); return `<div class="activity-row"><div class="activity-date">${String(d.getDate()).padStart(2, '0')}<br>${escapeHtml(d.toLocaleDateString('en-IN', { month: 'short' }))}</div><div><strong>${escapeHtml(customerName(entry.customerId))}</strong><small>${escapeHtml(entry.item)} · ${number(entry.quantity)} ${escapeHtml(entry.unit)}${entry.notes ? ` · ${escapeHtml(entry.notes)}` : ''}</small></div><span class="amount">${money(entry.amount)}</span></div>`; }).join('') : `<div class="empty">No deliveries recorded for ${escapeHtml(monthLabel(month))}.</div>`;
+    $('#sampleBanner').hidden = !sampleVisible;
+    $('#recentEntries').innerHTML = latest.length ? latest.map(entry => { const d = parseDate(entry.date); return `<div class="activity-row"><div class="activity-date">${String(d.getDate()).padStart(2, '0')}<br>${escapeHtml(d.toLocaleDateString('en-IN', { month: 'short' }))}</div><div><strong>${escapeHtml(entry.customer)}</strong><small>${escapeHtml(entry.item)} · ${number(entry.quantity)} ${escapeHtml(entry.unit)}${entry.notes ? ` · ${escapeHtml(entry.notes)}` : ''}</small></div><span class="amount">${money(entry.amount)}</span></div>`; }).join('') : `<div class="empty">No deliveries recorded for ${escapeHtml(monthLabel(month))}.</div>`;
   }
 
   function renderCustomers(filter = '', routeFilter = $('#customerRouteFilter')?.value || 'all') {
@@ -1342,8 +1383,6 @@
 
   function installEventHandlers() {
     $$('.nav-item').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
-    $$('[data-go]').forEach(button => button.addEventListener('click', () => setView(button.dataset.go)));
-    $('#quickBulkForm').addEventListener('submit', event => { event.preventDefault(); addBulkEntries(event.currentTarget); });
     $('#bulkForm').addEventListener('submit', event => { event.preventDefault(); addBulkEntries(event.currentTarget); updateBulkPreview(event.currentTarget); });
     ['input', 'change'].forEach(type => $('#bulkForm').addEventListener(type, () => updateBulkPreview($('#bulkForm'))));
     $('#customerForm').addEventListener('submit', event => { event.preventDefault(); saveCustomer(event.currentTarget); });
@@ -1364,7 +1403,6 @@
     $('#farmerPaymentFilter').addEventListener('change', renderFarmerPayments);
     $('#farmerPaymentMonth').addEventListener('change', renderFarmerPayments);
     $('#ledgerCustomer').addEventListener('change', renderLedger); $('#ledgerMonth').addEventListener('change', renderLedger);
-    $('#dashboardMonth').addEventListener('change', renderDashboard);
     $('#invoiceCustomer').addEventListener('change', renderInvoiceArea); $('#invoiceMonth').addEventListener('change', renderInvoiceArea);
     $$('[data-invoice-mode]').forEach(button => button.addEventListener('click', () => setInvoiceMode(button.dataset.invoiceMode)));
     ['billStartDate', 'billEndDate', 'billDate'].forEach(id => $(`#${id}`).addEventListener('change', renderBatchBills));
@@ -1394,6 +1432,7 @@
     $('#restoreFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) restoreData(file); });
     document.addEventListener('click', async event => {
       const button = event.target.closest('button,[data-action]'); if (!button) return;
+      if (button.dataset.go) setView(button.dataset.go);
       if (button.dataset.editCustomer) editCustomer(button.dataset.editCustomer);
       if (button.dataset.editFarmer) editFarmer(button.dataset.editFarmer);
       if (button.dataset.action === 'new-customer') { resetCustomerForm(); $('#customerForm [name="name"]').focus(); }
