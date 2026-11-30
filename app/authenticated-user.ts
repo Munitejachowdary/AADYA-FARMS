@@ -28,7 +28,10 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
   const chatGPTEmail = normalizeEmail(
     requestHeaders.get(CHATGPT_USER_EMAIL_HEADER),
   );
-  if (chatGPTUserId && chatGPTEmail) {
+  // The standalone Worker accepts only its signed Cloudflare Access identity.
+  // Sites identity headers are trusted only on the Sites deployment.
+  const standalone = env.CF_ACCESS_TEAM_DOMAIN !== undefined || env.CF_ACCESS_AUD !== undefined;
+  if (!standalone && chatGPTUserId && chatGPTEmail) {
     return {
       id: chatGPTUserId,
       email: chatGPTEmail,
