@@ -26,7 +26,14 @@ const INDIVIDUALLY_DELETABLE_RECORDS = [
 ];
 
 export function getRoleForEmail(email) {
-  return USER_ROLES[String(email || "").trim().toLowerCase()] || null;
+  const key = String(email || "").trim().toLowerCase();
+  return normalizeRole(Object.hasOwn(USER_ROLES, key) ? USER_ROLES[key] : null);
+}
+
+export function normalizeRole(role) {
+  if (role === "admin") return "admin";
+  if (role === "operator" || role === "editor") return "operator";
+  return null;
 }
 
 function stableValue(value) {
