@@ -21,12 +21,13 @@ function validLedger(value: unknown): value is Record<string, unknown> {
 }
 
 export async function GET() {
+  const headers = { "Cache-Control": "private, no-store" };
   const user = await currentUser();
-  if (!user) return Response.json({ error: "Sign in with an allowed account." }, { status: 401 });
+  if (!user) return Response.json({ error: "Sign in with an allowed account." }, { status: 401, headers });
   try {
     const [record] = await getDb().select().from(ledgerState).where(eq(ledgerState.id, 1)).limit(1);
-    if (!record) return Response.json({ state: null, revision: 0, user: user.email, role: user.role });
-    return Response.json({ state: JSON.parse(record.data), revision: record.revision, updatedAt: record.updatedAt, updatedBy: record.updatedBy, user: user.email, role: user.role });
+    if (!record) return Response.json({ state: null, revision: 0, user: user.email, role: user.role }, { headers });
+    return Response.json({ state: JSON.parse(record.data), revision: record.revision, updatedAt: record.updatedAt, updatedBy: record.updatedBy, user: user.email, role: user.role }, { headers });
   } catch (error) {
     console.error("ledger GET failed", error);
     return Response.json({ error: "The online ledger is temporarily unavailable." }, { status: 503 });

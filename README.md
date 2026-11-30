@@ -29,6 +29,18 @@ the backend additionally accepts only these authenticated emails:
 - `munitejachowdary@gmail.com`
 - `s.kachavarapu@gmail.com`
 
+These existing accounts are Admins. To add a staff member without dashboard access,
+allow their exact email in the **application's** Cloudflare Access policy and map
+that email to `"operator"` in `app/api/state/access.js`, then deploy the code.
+`"editor"` is accepted as another name for the same restricted app role.
+They do not need membership of your Cloudflare management account.
+
+Operators start on **Add milk**. They can work with deliveries, customers,
+farmers, invoices and payments, but not the Admin dashboard or Settings.
+The dashboard panel and monthly report are returned by the backend only for
+an authenticated Admin. Operators still see the underlying records needed for
+their work, such as an individual customer's invoice balance.
+
 The Cloudflare version validates the signed `Cf-Access-Jwt-Assertion` using the
 Access team domain and application audience. Set both non-secret variables in
 `wrangler.deploy.jsonc` after creating the Access application:

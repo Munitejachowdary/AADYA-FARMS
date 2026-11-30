@@ -2,6 +2,54 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const core = require('../public/ledger/ledger-core.js');
 
+test('restricted roles cannot read the dashboard page or report, even with an explicit URL', async () => {
+  const { dashboardResponse } = await import('../app/api/dashboard/report.js');
+  const { normalizeRole, getRoleForEmail } = await import('../app/api/state/access.js');
+  assert.equal(normalizeRole('editor'), 'operator');
+  assert.equal(getRoleForEmail('constructor'), null);
+  const query = new URLSearchParams('month=2026-09&panel=1&role=admin');
+  let reads = 0;
+  for (const [role, status] of [[null, 401], ['editor', 403], ['operator', 403]]) {
+    const res = await dashboardResponse(normalizeRole(role), query, () => { reads++; return fixture(); });
+    assert.equal(res.status, status);
+    assert.deepEqual(Object.keys(await res.json()), ['error']);
+    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+  }
+  assert.equal(reads, 0);
+});
+
+test('only an Admin receives the dashboard; reports respect billing month, units and bottle returns', async () => {
+  const { dashboardResponse } = await import('../app/api/dashboard/report.js');
+  const data = fixture();
+  data.entries[0].bottleReturned = false; // Previous-month bottle still outstanding.
+  data.entries[1].bottleReturned = false;
+  core.addPayment(data, { customerId: 'a', date: '2026-10-05', billMonth: '2026-09', amount: 175 }, 'p');
+  const query = new URLSearchParams('month=2026-09&panel=1');
+  const res = await dashboardResponse('admin', query, () => data);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'private, no-store');
+  const report = await res.json();
+  assert.match(report.panel, /id="dashboardMonth"/);
+  assert.deepEqual([report.milk, report.activeCustomers, report.payments, report.due], [31.25, 2, 175, 2400]);
+  assert.deepEqual([report.pendingBottles, report.pendingCustomers], [2, 1]);
+  assert.equal(report.latest[0].date, '2026-09-11');
+  assert.equal(report.latest[0].customer, 'Muni');
+  const october = await (await dashboardResponse('admin', new URLSearchParams('month=2026-10'), () => data)).json();
+  assert.equal(october.payments, 0);
+  assert.equal(october.panel, undefined);
+  assert.equal((await dashboardResponse('admin', new URLSearchParams('month=bogus'), () => data)).status, 400);
+});
+
+test('the public ledger starts with no dashboard content and retains operational pages', () => {
+  const html = require('node:fs').readFileSync(require.resolve('../public/ledger/index.html'), 'utf8');
+  assert.doesNotMatch(html, /id="(?:metricDue|recentEntries|quickBulkForm)"/);
+  assert.match(html, /data-view="dashboard"[^>]*hidden/);
+  assert.match(html, /id="view-dashboard"[^>]*hidden/);
+  for (const id of ['view-ledger', 'view-customers', 'view-farmers', 'view-invoices', 'paymentForm']) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+});
+
 function fixture() {
   return { customers: [{ id: 'a', name: 'Muni', routeId: 'route1', createdAt: '2026-01-01' }, { id: 'b', name: 'Ravi', routeId: 'route2' }], payments: [], supplyPauses: [], farmers: [], farmerCollections: [], farmerPayments: [],
     entries: [
