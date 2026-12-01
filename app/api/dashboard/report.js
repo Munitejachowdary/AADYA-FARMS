@@ -19,7 +19,7 @@ export async function dashboardResponse(role, query, readLedger) {
     const milk = entries.filter(row => row.item === "Milk").reduce((sum, row) =>
       sum + (row.unit === "ml" ? row.quantity / 1000 : row.unit === "L" ? Number(row.quantity) : 0), 0);
     const pending = all.filter(row => String(row.item).toLowerCase() === "milk" && row.bottleReturned === false);
-    const names = new Map((ledger?.customers || []).map(row => [row.id, row.name]));
+    const names = new Map((ledger?.customers || []).map(row => [row.id, core.customerLabel(row)]));
     const latest = entries.sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0))
       .slice(0, 7).map(({ customerId, date, item, quantity, unit, notes, amount }) =>
         ({ customer: names.get(customerId) || "Unknown customer", date, item, quantity, unit, notes, amount }));
