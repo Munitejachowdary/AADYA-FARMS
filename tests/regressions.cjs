@@ -1,6 +1,50 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const core = require('../public/ledger/ledger-core.js');
+const app = require('../public/ledger/app.js');
+
+test('same-name customers are searchable by address or phone and retain distinct IDs', () => {
+  const customers = [{ id: 'a', name: 'Muni', address: ' Gandhi\nChowk ' },
+    { id: 'b', name: 'Muni', address: 'Wyra Road', phone: '98765' }];
+  assert.deepEqual(customers.map(core.customerLabel), ['Muni — Gandhi Chowk', 'Muni — Wyra Road']);
+  assert.deepEqual(customers.filter(c => core.matchesCustomer(c, 'WYRA muni')).map(c => c.id), ['b']);
+  assert.deepEqual(customers.filter(c => core.matchesCustomer(c, '987')).map(c => c.id), ['b']);
+  assert.equal(core.customerLabel({name: 'Muni', address: '  '}), 'Muni');
+});
+
+test('detailed and compact bills use the selected ID and print its name and address separately', () => {
+  const state = Object.assign(app.defaultState(), fixture());
+  state.customers[0].address = 'Gandhi Chowk';
+  Object.assign(state.customers[1], {name: 'Muni', address: 'Flat <3> & Co, Wyra Road'});
+  app.setStateForTest(state);
+  const model = app.invoiceModel('b', '2026-09');
+  assert.equal(model.charges, 1600);
+  const detail = app.invoiceHtml(model);
+  const compact = app.compactBillHtml({...core.periodSummary(state, 'b', '2026-09-01', '2026-09-30'), billDate:'2026-10-01', invoiceNumber:'AF-test'});
+  for (const html of [detail, compact]) {
+    assert.match(html, /Muni<\/h4><p class="(?:invoice|compact)-address">Flat &lt;3&gt; &amp; Co, Wyra Road<\/p>/);
+    assert.doesNotMatch(html, /Gandhi Chowk|Muni —/);
+  }
+  assert.equal(state.customers[1].name, 'Muni');
+});
+
+test('invoice image draws the address separately and wraps without dropping the flat number', async t => {
+  const state = app.defaultState();
+  const address = 'Main Road Block A, '.repeat(7) + 'Flat 715';
+  Object.assign(state.customers[0], {address, phone:'12345'});
+  app.setStateForTest(state);
+  const calls = [];
+  const ctx = new Proxy({measureText: s => ({width: s.length * 12}), fillText: (s, x, y) => calls.push({s, y})}, {get: (o,k) => o[k] ?? (() => {})});
+  const oldDoc = global.document, oldImage = global.Image;
+  t.after(() => { if (oldDoc === undefined) delete global.document; else global.document = oldDoc; if (oldImage === undefined) delete global.Image; else global.Image = oldImage; });
+  global.document = {createElement: () => ({getContext: () => ctx, toBlob: cb => cb(new Blob())})};
+  global.Image = class { set src(value) { this.onerror(); } };
+  await app.makeInvoiceImage(app.invoiceModel(state.customers[0].id, '2026-09'));
+  const lines = calls.filter(c => /Main Road|Flat 715|Block A/.test(c.s));
+  assert.equal(lines.map(c => c.s).join(' '), address);
+  assert.ok(calls.find(c => c.s === 'Muni').y < lines[0].y);
+  assert.ok(calls.find(c => c.s === '12345').y > lines.at(-1).y);
+});
 
 test('restricted roles cannot read the dashboard page or report, even with an explicit URL', async () => {
   const { dashboardResponse } = await import('../app/api/dashboard/report.js');
