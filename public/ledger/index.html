@@ -10,7 +10,7 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=5">
   <link rel="apple-touch-icon" href="assets/aadya-logo.png?v=5">
   <link rel="stylesheet" href="styles.css?v=12">
-  <link rel="stylesheet" href="bills.css?v=4">
+  <link rel="stylesheet" href="bills.css?v=5">
 </head>
 <body data-role="loading">
   <div class="app-shell">
@@ -60,7 +60,7 @@
             </form>
           </section>
           <section class="panel">
-            <div class="panel-head wrap"><div><p class="eyebrow">ALL CUSTOMERS</p><h3 id="customerCountHeading">0 customers</h3></div><div class="filter-row"><select id="customerRouteFilter" data-route-select data-allow-all="true" aria-label="Filter customers by route"></select><input id="customerSearch" class="search" placeholder="Search"></div></div>
+            <div class="panel-head wrap"><div><p class="eyebrow">ALL CUSTOMERS</p><h3 id="customerCountHeading">0 customers</h3></div><div class="filter-row"><select id="customerRouteFilter" data-route-select data-allow-all="true" aria-label="Filter customers by route"></select><input id="customerSearch" class="search" placeholder="Name, address or phone"></div></div>
             <div id="customerList" class="customer-list"></div>
           </section>
         </div>
@@ -162,7 +162,7 @@
             <div class="segmented" role="tablist"><button class="active" type="button" data-entry-mode="daily">Daily list</button><button type="button" data-entry-mode="range">Date range</button><button type="button" data-entry-mode="csv">CSV</button><button type="button" data-entry-mode="payment">Payment</button></div>
             <div id="entryDailyPanel">
               <form id="dailyListForm">
-                <div class="daily-toolbar"><label>Date<input id="dailyEntryDate" name="date" type="date" required></label><label>Delivery route<select id="dailyRouteFilter" data-route-select data-allow-all="true"></select></label><label>Find customer<input id="dailyCustomerSearch" type="search" placeholder="Type a name or phone"></label></div>
+                <div class="daily-toolbar"><label>Date<input id="dailyEntryDate" name="date" type="date" required></label><label>Delivery route<select id="dailyRouteFilter" data-route-select data-allow-all="true"></select></label><label>Find customer<input id="dailyCustomerSearch" type="search" placeholder="Name, address or phone"></label></div>
                 <p id="dailyRoutePartner" class="route-partner field-help"></p>
                 <div class="daily-actions"><button class="text-btn" type="button" data-action="daily-select-visible">Select visible</button><button class="text-btn" type="button" data-action="daily-clear">Clear selection</button></div>
                 <div id="dailyCustomerRows" class="daily-customer-list"></div>
@@ -293,7 +293,7 @@
   <div id="toast" class="toast no-print" role="status" aria-live="polite"></div>
   <dialog id="confirmDialog"><form method="dialog"><h3 id="dialogTitle">Confirm</h3><p id="dialogText"></p><div class="dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn danger-btn" id="dialogConfirm" value="confirm">Continue</button></div></form></dialog>
   <dialog id="shareHelpDialog"><form method="dialog"><h3>Share the bill image from your phone</h3><p>This browser cannot attach the bill image to its sharing screen, so the image was downloaded instead. Open WhatsApp and attach the downloaded PNG image to the customer.</p><div class="dialog-actions"><button class="btn whatsapp" value="ok">OK</button></div></form></dialog>
-  <script src="assets/pdf-lib.min.js"></script><script src="assets/fontkit.umd.min.js"></script><script src="assets/pdf-fonts.js"></script><script src="ledger-core.js?v=12"></script><script src="app.js?v=14"></script>
+  <script src="assets/pdf-lib.min.js"></script><script src="assets/fontkit.umd.min.js"></script><script src="assets/pdf-fonts.js"></script><script src="ledger-core.js?v=15"></script><script src="app.js?v=15"></script>
   <link rel="stylesheet" href="mobile-navigation.css?v=13">
   <script src="mobile-navigation.js?v=13"></script>
 </body>

@@ -10,6 +10,15 @@
     if (!validDate(start) || !validDate(end)) throw new Error('Choose valid start and end dates.');
     if (start > end) throw new Error('The end date must be on or after the start date.');
   }
+  // A label is for staff to read. Never use it as a key or save it as a name.
+  function customerLabel(customer) {
+    if (!customer) return 'Unknown customer';
+    return [customer.name, customer.address].map(part => String(part || '').trim().replace(/\s+/g, ' ')).filter(Boolean).join(' — ');
+  }
+  function matchesCustomer(customer, query) {
+    const text = (customerLabel(customer) + ' ' + (customer.phone || '')).toLowerCase();
+    return String(query || '').trim().toLowerCase().split(/\s+/).every(term => text.includes(term));
+  }
   function saveCustomer(data, values, editingId, newId, createdDate) {
     const name = String(values.name || '').trim();
     if (!name) throw new Error('Enter a customer name.');
@@ -123,7 +132,7 @@
     const pending = [];
     (values.rows || []).filter(row => row.selected).forEach(row => {
       if (!customers.has(row.customerId)) throw new Error('A selected customer no longer exists.');
-      if (activeSupplyPause(data, row.customerId, values.date)) throw new Error(`${customers.get(row.customerId).name} is marked as no milk on this date.`);
+      if (activeSupplyPause(data, row.customerId, values.date)) throw new Error(`${customerLabel(customers.get(row.customerId))} is marked as no milk on this date.`);
       const notes = String(row.notes || '').trim();
       const milkQty = Number(row.quantity || 0), milkRate = Number(row.rate || 0);
       if (!Number.isFinite(milkQty) || milkQty < 0 || !Number.isFinite(milkRate) || milkRate < 0) throw new Error('Enter valid milk quantities and rates.');
@@ -255,7 +264,7 @@
     return data.farmers.map(farmer => farmerMonthSummary(data, farmer.id, month));
   }
 
-  const api = { round, validDate, validateRange, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
+  const api = { round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
     supplyPauseRecords, addSupplyPause, removeSupplyPause, activeSupplyPause, addDailyEntries, markBottleReturned,
     saveFarmer, addFarmerCollection, farmerCollectionRecords, removeFarmerCollection, addFarmerPayment, farmerPaymentRecords, removeFarmerPayment, farmerMonthSummary, farmerMonthSummaries };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -32,6 +32,8 @@
 .compact-brand strong{font-size:10pt;display:block;line-height:1.15}
 .compact-brand span{font-size:6.8pt;display:block;line-height:1.3;overflow-wrap:anywhere}
 .compact-customer{margin:0;font-size:10pt;line-height:1.15;overflow-wrap:anywhere}
+.compact-address{margin:.4mm 0 0;font-size:7pt;color:#52656e;line-height:1.15;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.invoice-address,.daily-check strong,.customer-title-line h4,.queue-row strong{overflow-wrap:anywhere}
 .compact-period{font-size:7pt;color:#52656e;margin:1mm 0 1.6mm}
 .compact-facts{display:grid;grid-template-columns:1fr 1fr;gap:1mm 3mm;font-size:7.5pt;line-height:1.25;margin:0 0 1.8mm}
 .compact-facts>div{display:flex;justify-content:space-between;gap:1.5mm}
