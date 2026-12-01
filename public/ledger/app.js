@@ -183,7 +183,7 @@
   }
 
   function customerById(id) { return state.customers.find(customer => customer.id === id); }
-  function customerName(id) { return customerById(id)?.name || 'Unknown customer'; }
+  function customerLabelById(id) { return Core.customerLabel(customerById(id)); }
   function customerRouteId(customer) { return customer?.routeId === 'route2' ? 'route2' : 'route1'; }
   function routeDetails(routeId) {
     const id = routeId === 'route2' ? 'route2' : 'route1';
@@ -310,13 +310,17 @@
       let search = select.previousElementSibling;
       if (!search?.matches('[data-customer-picker-search]')) {
         search = document.createElement('input');
-        search.type = 'search'; search.placeholder = 'Search customer…'; search.className = 'customer-picker-search'; search.dataset.customerPickerSearch = '';
+        search.type = 'search'; search.placeholder = 'Name, address or phone…'; search.setAttribute('aria-label', 'Search customers by name, address or phone'); search.className = 'customer-picker-search'; search.dataset.customerPickerSearch = '';
         select.before(search);
-        search.addEventListener('input', renderCustomerSelects);
+        search.addEventListener('input', () => {
+          const previous = select.value;
+          renderCustomerSelects();
+          if (previous !== select.value) select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
       }
       const query = search.value.trim().toLowerCase();
-      const options = state.customers.filter(customer => `${customer.name} ${customer.phone || ''}`.toLowerCase().includes(query))
-        .map(customer => `<option value="${escapeHtml(customer.id)}">${escapeHtml(customer.name)}</option>`).join('');
+      const options = state.customers.filter(customer => Core.matchesCustomer(customer, query))
+        .map(customer => `<option value="${escapeHtml(customer.id)}">${escapeHtml(Core.customerLabel(customer))}</option>`).join('');
       const allOption = select.id === 'ledgerCustomer' ? '<option value="all">All customers</option>' : '';
       select.innerHTML = allOption + options;
       if ([...select.options].some(option => option.value === selected)) select.value = selected;
@@ -354,7 +358,7 @@
     const routeFilter = $('#dailyRouteFilter')?.value || 'all';
     const date = $('#dailyEntryDate')?.value || todayISO();
     const customers = state.customers
-      .filter(customer => (routeFilter === 'all' || customerRouteId(customer) === routeFilter) && `${customer.name} ${customer.phone || ''} ${customer.address || ''}`.toLowerCase().includes(query))
+      .filter(customer => (routeFilter === 'all' || customerRouteId(customer) === routeFilter) && Core.matchesCustomer(customer, query))
       .sort((a, b) => customerRouteId(a).localeCompare(customerRouteId(b)) || a.name.localeCompare(b.name));
     const selectedRoute = routeFilter === 'all' ? null : routeDetails(routeFilter);
     $('#dailyRoutePartner').textContent = selectedRoute ? (selectedRoute.partner ? `Delivery partner: ${selectedRoute.partner}` : `${selectedRoute.name} · Add the delivery partner name in Settings.`) : 'Showing both routes. Choose one route to prepare a partner’s delivery list.';
@@ -363,7 +367,7 @@
       const pause = Core.activeSupplyPause(state, customer.id, date);
       const disabled = pause ? ' disabled' : '';
       const pauseText = pause ? `<div class="daily-pause-note"><strong>No milk</strong> · ${escapeHtml(dateLabel(pause.startDate))} to ${escapeHtml(dateLabel(pause.endDate))}${pause.notes ? ` · ${escapeHtml(pause.notes)}` : ''}</div>` : '';
-      return `<article class="daily-customer-row${pause ? ' is-paused' : ''}" data-daily-row="${escapeHtml(customer.id)}"><div class="daily-customer-head"><label class="daily-check"><input type="checkbox" name="selected"${disabled}> <strong>${escapeHtml(customer.name)}</strong></label><div class="daily-row-actions"><span class="route-chip">${escapeHtml(route.name)}</span><button class="text-btn" type="button" data-action="add-daily-extra"${disabled}>+ Extra item</button></div></div>${pauseText}<div class="daily-fields"><label>Milk<input name="quantity" type="number" min="0" step="0.05" value="${Number(customer.defaultQty || 0)}"${disabled}></label><label>Unit<select name="unit"${disabled}><option value="L"${customer.defaultUnit !== 'ml' ? ' selected' : ''}>L</option><option value="ml"${customer.defaultUnit === 'ml' ? ' selected' : ''}>ml</option></select></label><label>Rate ₹<input name="rate" type="number" min="0" step="0.01" value="${Number(state.settings.defaultMilkRate || 0)}"${disabled}></label><label class="bottle-return-field"><span>Bottle returned</span><input name="bottleReturned" type="checkbox" checked${disabled}></label><label>Note<input name="notes" placeholder="Optional"${disabled}></label></div><div class="daily-extras"></div></article>`;
+      return `<article class="daily-customer-row${pause ? ' is-paused' : ''}" data-daily-row="${escapeHtml(customer.id)}"><div class="daily-customer-head"><label class="daily-check"><input type="checkbox" name="selected"${disabled}> <strong>${escapeHtml(Core.customerLabel(customer))}</strong></label><div class="daily-row-actions"><span class="route-chip">${escapeHtml(route.name)}</span><button class="text-btn" type="button" data-action="add-daily-extra"${disabled}>+ Extra item</button></div></div>${pauseText}<div class="daily-fields"><label>Milk<input name="quantity" type="number" min="0" step="0.05" value="${Number(customer.defaultQty || 0)}"${disabled}></label><label>Unit<select name="unit"${disabled}><option value="L"${customer.defaultUnit !== 'ml' ? ' selected' : ''}>L</option><option value="ml"${customer.defaultUnit === 'ml' ? ' selected' : ''}>ml</option></select></label><label>Rate ₹<input name="rate" type="number" min="0" step="0.01" value="${Number(state.settings.defaultMilkRate || 0)}"${disabled}></label><label class="bottle-return-field"><span>Bottle returned</span><input name="bottleReturned" type="checkbox" checked${disabled}></label><label>Note<input name="notes" placeholder="Optional"${disabled}></label></div><div class="daily-extras"></div></article>`;
     }).join('') : '<div class="empty">No customers match this route and search.</div>';
     updateDailyStatus();
   }
@@ -447,15 +451,15 @@
 
   function renderCustomers(filter = '', routeFilter = $('#customerRouteFilter')?.value || 'all') {
     const query = filter.trim().toLowerCase();
-    const customers = state.customers.filter(customer => (routeFilter === 'all' || customerRouteId(customer) === routeFilter) && `${customer.name} ${customer.phone || ''} ${customer.address || ''}`.toLowerCase().includes(query));
+    const customers = state.customers.filter(customer => (routeFilter === 'all' || customerRouteId(customer) === routeFilter) && Core.matchesCustomer(customer, query));
     $('#customerCountHeading').textContent = customers.length === state.customers.length ? `${state.customers.length} ${state.customers.length === 1 ? 'customer' : 'customers'}` : `${customers.length} of ${state.customers.length} customers`;
     $('#customerList').innerHTML = customers.length ? customers.map(customer => {
       const totals = totalsFor(customer.id, currentMonth());
       const route = routeDetails(customerRouteId(customer));
       const pause = Core.activeSupplyPause(state, customer.id, todayISO());
       const pending = pendingBottleEntries(customer.id).length;
-      const deleteButton = isAdmin() ? `<button class="icon-btn danger" data-delete-customer="${customer.id}" aria-label="Delete ${escapeHtml(customer.name)}">Delete</button>` : '';
-      return `<article class="customer-row"><div><div class="customer-title-line"><h4>${escapeHtml(customer.name)}</h4><span class="route-chip">${escapeHtml(route.name)}</span>${pause ? '<span class="pause-chip">No milk today</span>' : ''}</div><p>${escapeHtml(customer.phone || 'No WhatsApp number')}${customer.address ? ` · ${escapeHtml(customer.address)}` : ''}${route.partner ? ` · ${escapeHtml(route.partner)}` : ''}</p><div class="customer-stats"><span>This month<b>${number(totals.milkLitres)} L</b></span><span>Amount due<b>${money(totals.due)}</b></span><span>Bottles pending<b>${pending}</b></span></div></div><div class="row-actions">${customer.phone ? `<button class="icon-btn whatsapp-action" data-whatsapp-customer="${customer.id}" aria-label="Open WhatsApp for ${escapeHtml(customer.name)}">WhatsApp</button>` : ''}<button class="icon-btn" data-edit-customer="${customer.id}" aria-label="Edit ${escapeHtml(customer.name)}">Edit</button><button class="icon-btn" data-invoice-customer="${customer.id}" aria-label="Invoice for ${escapeHtml(customer.name)}">Bill</button>${deleteButton}</div></article>`;
+      const deleteButton = isAdmin() ? `<button class="icon-btn danger" data-delete-customer="${customer.id}" aria-label="Delete ${escapeHtml(Core.customerLabel(customer))}">Delete</button>` : '';
+      return `<article class="customer-row"><div><div class="customer-title-line"><h4>${escapeHtml(Core.customerLabel(customer))}</h4><span class="route-chip">${escapeHtml(route.name)}</span>${pause ? '<span class="pause-chip">No milk today</span>' : ''}</div><p>${escapeHtml(customer.phone || 'No WhatsApp number')}${route.partner ? ` · ${escapeHtml(route.partner)}` : ''}</p><div class="customer-stats"><span>This month<b>${number(totals.milkLitres)} L</b></span><span>Amount due<b>${money(totals.due)}</b></span><span>Bottles pending<b>${pending}</b></span></div></div><div class="row-actions">${customer.phone ? `<button class="icon-btn whatsapp-action" data-whatsapp-customer="${customer.id}" aria-label="Open WhatsApp for ${escapeHtml(Core.customerLabel(customer))}">WhatsApp</button>` : ''}<button class="icon-btn" data-edit-customer="${customer.id}" aria-label="Edit ${escapeHtml(Core.customerLabel(customer))}">Edit</button><button class="icon-btn" data-invoice-customer="${customer.id}" aria-label="Invoice for ${escapeHtml(Core.customerLabel(customer))}">Bill</button>${deleteButton}</div></article>`;
     }).join('') : '<div class="empty">No customers match your search.</div>';
   }
 
@@ -464,7 +468,7 @@
     $('#supplyPauseRows').innerHTML = rows.length ? rows.map(pause => {
       const customer = customerById(pause.customerId);
       const route = routeDetails(customerRouteId(customer));
-      return `<tr><td><strong>${escapeHtml(customer?.name || 'Unknown customer')}</strong></td><td>${escapeHtml(dateLabel(pause.startDate))}<br><small>through ${escapeHtml(dateLabel(pause.endDate))}</small></td><td>${escapeHtml(route.name)}${route.partner ? `<br><small>${escapeHtml(route.partner)}</small>` : ''}</td><td>${escapeHtml(pause.notes || '—')}</td><td><div class="row-actions">${customer?.phone ? `<button class="icon-btn whatsapp-action" type="button" data-whatsapp-pause="${escapeHtml(pause.id)}">WhatsApp</button>` : ''}<button class="icon-btn danger" type="button" data-delete-pause="${escapeHtml(pause.id)}">Delete</button></div></td></tr>`;
+      return `<tr><td><strong>${escapeHtml(Core.customerLabel(customer))}</strong></td><td>${escapeHtml(dateLabel(pause.startDate))}<br><small>through ${escapeHtml(dateLabel(pause.endDate))}</small></td><td>${escapeHtml(route.name)}${route.partner ? `<br><small>${escapeHtml(route.partner)}</small>` : ''}</td><td>${escapeHtml(pause.notes || '—')}</td><td><div class="row-actions">${customer?.phone ? `<button class="icon-btn whatsapp-action" type="button" data-whatsapp-pause="${escapeHtml(pause.id)}">WhatsApp</button>` : ''}<button class="icon-btn danger" type="button" data-delete-pause="${escapeHtml(pause.id)}">Delete</button></div></td></tr>`;
     }).join('') : '<tr><td colspan="5"><div class="empty">No no-milk dates saved.</div></td></tr>';
   }
 
@@ -482,7 +486,7 @@
   async function deleteSupplyPause(id) {
     const pause = (state.supplyPauses || []).find(row => row.id === id);
     if (!pause) return;
-    if (!await showConfirm('Delete no-milk dates?', `Remove the stop from ${dateLabel(pause.startDate)} to ${dateLabel(pause.endDate)} for ${customerName(pause.customerId)}?`)) return;
+    if (!await showConfirm('Delete no-milk dates?', `Remove the stop from ${dateLabel(pause.startDate)} to ${dateLabel(pause.endDate)} for ${customerLabelById(pause.customerId)}?`)) return;
     Core.removeSupplyPause(state, id); saveState(); renderAll(); toast('No-milk dates deleted.');
   }
 
@@ -568,7 +572,7 @@
     $('#ledgerRows').innerHTML = rows.length ? rows.map(entry => {
       const isMilk = String(entry.item).toLowerCase() === 'milk';
       const bottle = !isMilk || typeof entry.bottleReturned === 'undefined' ? '<span class="bottle-status neutral">—</span>' : entry.bottleReturned === false ? '<span class="bottle-status pending">Pending</span>' : '<span class="bottle-status returned">Returned</span>';
-      return `<tr><td>${dateLabel(entry.date)}</td><td>${escapeHtml(customerName(entry.customerId))}</td><td class="note-cell"><strong>${escapeHtml(entry.item)}</strong>${entry.notes ? `<br><small>${escapeHtml(entry.notes)}</small>` : ''}</td><td>${number(entry.quantity)} ${escapeHtml(entry.unit)}</td><td>${money(entry.rate)}</td><td><strong>${money(entry.amount)}</strong></td><td>${bottle}</td><td><button class="icon-btn danger" data-delete-entry="${entry.id}" aria-label="Delete entry">×</button></td></tr>`;
+      return `<tr><td>${dateLabel(entry.date)}</td><td>${escapeHtml(customerLabelById(entry.customerId))}</td><td class="note-cell"><strong>${escapeHtml(entry.item)}</strong>${entry.notes ? `<br><small>${escapeHtml(entry.notes)}</small>` : ''}</td><td>${number(entry.quantity)} ${escapeHtml(entry.unit)}</td><td>${money(entry.rate)}</td><td><strong>${money(entry.amount)}</strong></td><td>${bottle}</td><td><button class="icon-btn danger" data-delete-entry="${entry.id}" aria-label="Delete entry">×</button></td></tr>`;
     }).join('') : '<tr><td colspan="8"><div class="empty">No entries for this selection.</div></td></tr>';
     renderBottleReturns();
     renderPayments();
@@ -579,7 +583,7 @@
     $('#pendingBottleTotal').textContent = `${rows.length} pending`;
     $('#pendingBottleRows').innerHTML = rows.length ? rows.map(entry => {
       const customer = customerById(entry.customerId);
-      return `<tr><td>${escapeHtml(dateLabel(entry.date))}</td><td><strong>${escapeHtml(customer?.name || 'Unknown customer')}</strong></td><td>${escapeHtml(routeLabel(customerRouteId(customer)))}</td><td><button class="btn ghost bottle-return-button" type="button" data-return-bottle="${escapeHtml(entry.id)}">Mark returned</button></td></tr>`;
+      return `<tr><td>${escapeHtml(dateLabel(entry.date))}</td><td><strong>${escapeHtml(Core.customerLabel(customer))}</strong></td><td>${escapeHtml(routeLabel(customerRouteId(customer)))}</td><td><button class="btn ghost bottle-return-button" type="button" data-return-bottle="${escapeHtml(entry.id)}">Mark returned</button></td></tr>`;
     }).join('') : '<tr><td colspan="4"><div class="empty">All tracked bottles have been returned.</div></td></tr>';
   }
 
@@ -593,8 +597,8 @@
     const month = $('#ledgerMonth').value || currentMonth();
     const rows = Core.paymentRecords(state, customerId, month);
     $('#paymentsHistoryTotal').textContent = money(Core.round(rows.reduce((sum, row) => sum + Number(row.amount), 0)));
-    $('#paymentsHistorySummary').textContent = `${rows.length} ${rows.length === 1 ? 'payment' : 'payments'} applied to ${monthLabel(month)} · ${customerId === 'all' ? 'All customers' : customerName(customerId)}`;
-    $('#paymentRows').innerHTML = rows.length ? rows.map(payment => `<tr><td>${escapeHtml(dateLabel(payment.date))}</td><td><strong>${escapeHtml(customerName(payment.customerId))}</strong><small>${escapeHtml(payment.notes || 'No note')} · Applied to ${escapeHtml(monthLabel(Core.paymentBillMonth(payment)))}</small></td><td><div class="payment-month-edit"><input type="month" value="${escapeHtml(Core.paymentBillMonth(payment))}" data-payment-bill-month="${escapeHtml(payment.id)}" aria-label="Bill month for ${escapeHtml(customerName(payment.customerId))}"><button class="btn ghost" type="button" data-update-payment-month="${escapeHtml(payment.id)}">Save</button></div></td><td class="received-amount">${money(payment.amount)}</td><td><button class="icon-btn danger" type="button" data-delete-payment="${escapeHtml(payment.id)}" aria-label="Delete payment for ${escapeHtml(customerName(payment.customerId))} on ${escapeHtml(dateLabel(payment.date))}">Delete</button></td></tr>`).join('') : '<tr><td colspan="5"><div class="empty">No payments applied to this bill month.</div></td></tr>';
+    $('#paymentsHistorySummary').textContent = `${rows.length} ${rows.length === 1 ? 'payment' : 'payments'} applied to ${monthLabel(month)} · ${customerId === 'all' ? 'All customers' : customerLabelById(customerId)}`;
+    $('#paymentRows').innerHTML = rows.length ? rows.map(payment => `<tr><td>${escapeHtml(dateLabel(payment.date))}</td><td><strong>${escapeHtml(customerLabelById(payment.customerId))}</strong><small>${escapeHtml(payment.notes || 'No note')} · Applied to ${escapeHtml(monthLabel(Core.paymentBillMonth(payment)))}</small></td><td><div class="payment-month-edit"><input type="month" value="${escapeHtml(Core.paymentBillMonth(payment))}" data-payment-bill-month="${escapeHtml(payment.id)}" aria-label="Bill month for ${escapeHtml(customerLabelById(payment.customerId))}"><button class="btn ghost" type="button" data-update-payment-month="${escapeHtml(payment.id)}">Save</button></div></td><td class="received-amount">${money(payment.amount)}</td><td><button class="icon-btn danger" type="button" data-delete-payment="${escapeHtml(payment.id)}" aria-label="Delete payment for ${escapeHtml(customerLabelById(payment.customerId))} on ${escapeHtml(dateLabel(payment.date))}">Delete</button></td></tr>`).join('') : '<tr><td colspan="5"><div class="empty">No payments applied to this bill month.</div></td></tr>';
   }
 
   function invoiceNumber(customerId, month, create = true) {
@@ -639,22 +643,19 @@
     const logo = state.settings.logo || 'assets/aadya-logo.png';
     const qr = state.settings.paymentQr;
     const rows = model.rows.length ? model.rows.map((row, index) => `<tr><td>${index + 1}</td><td>${dateLabel(row.date)}</td><td>${escapeHtml(row.item)}${row.notes ? `<br><small>${escapeHtml(row.notes)}</small>` : ''}</td><td>${number(row.quantity)} ${escapeHtml(row.unit)}</td><td>${money(row.rate)}${row.item === 'Milk' ? '/L' : ''}</td><td>${money(row.amount)}</td></tr>`).join('') : '<tr><td colspan="6">No delivery entries for this month.</td></tr>';
-    return `<article class="invoice-paper"><header class="invoice-header"><div class="invoice-brand"><img src="${escapeHtml(logo)}" alt="${escapeHtml(state.settings.businessName)}"><div><h3>${escapeHtml(state.settings.businessName)}</h3><p>${escapeHtml(state.settings.phone)}</p><p>${escapeHtml(state.settings.address)}</p></div></div><div class="invoice-customer"><h4>Invoice for ${escapeHtml(model.customer.name)}</h4><p>${escapeHtml(model.customer.phone)}</p><p>${escapeHtml(model.customer.address)}</p><p><strong>${escapeHtml(model.invoiceNumber)}</strong></p></div></header><section class="invoice-total-band"><div><p class="eyebrow">AMOUNT TO PAY</p><h2>${money(model.due)}</h2></div><div class="invoice-meta"><strong>${monthLabel(model.month)}</strong><br>${dateLabel(model.range.start)} - ${dateLabel(model.range.end)}<br>Created: ${dateLabel(todayISO())}</div></section><table class="invoice-table"><thead><tr><th>#</th><th>Date</th><th>Item / Notes</th><th>Quantity</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table><section class="invoice-summary"><div>${qr ? `<div class="payment-box"><img src="${escapeHtml(qr)}" alt="Payment QR"><div><strong>Scan and pay</strong><p>${escapeHtml(state.settings.upiId || 'UPI')}</p></div></div>` : `<div class="payment-box"><div><strong>Payment details</strong><p>${escapeHtml(state.settings.upiId || 'Add a UPI ID or payment QR in Settings.')}</p></div></div>`}</div><div class="totals"><div class="total-row"><span>Bill total</span><strong>${money(model.charges)}</strong></div><div class="total-row"><span>Payments applied to bill</span><strong>- ${money(model.payments)}</strong></div><div class="total-row grand"><span>Amount due</span><strong>${money(model.due)}</strong></div></div></section><footer class="invoice-foot">Thank you for choosing ${escapeHtml(state.settings.businessName)}. Fresh · Clean · Trusted</footer></article>`;
+    return `<article class="invoice-paper"><header class="invoice-header"><div class="invoice-brand"><img src="${escapeHtml(logo)}" alt="${escapeHtml(state.settings.businessName)}"><div><h3>${escapeHtml(state.settings.businessName)}</h3><p>${escapeHtml(state.settings.phone)}</p><p>${escapeHtml(state.settings.address)}</p></div></div><div class="invoice-customer"><h4>Invoice for ${escapeHtml(model.customer.name)}</h4>${model.customer.address?.trim() ? `<p class="invoice-address">${escapeHtml(model.customer.address)}</p>` : ''}<p>${escapeHtml(model.customer.phone)}</p><p><strong>${escapeHtml(model.invoiceNumber)}</strong></p></div></header><section class="invoice-total-band"><div><p class="eyebrow">AMOUNT TO PAY</p><h2>${money(model.due)}</h2></div><div class="invoice-meta"><strong>${monthLabel(model.month)}</strong><br>${dateLabel(model.range.start)} - ${dateLabel(model.range.end)}<br>Created: ${dateLabel(todayISO())}</div></section><table class="invoice-table"><thead><tr><th>#</th><th>Date</th><th>Item / Notes</th><th>Quantity</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table><section class="invoice-summary"><div>${qr ? `<div class="payment-box"><img src="${escapeHtml(qr)}" alt="Payment QR"><div><strong>Scan and pay</strong><p>${escapeHtml(state.settings.upiId || 'UPI')}</p></div></div>` : `<div class="payment-box"><div><strong>Payment details</strong><p>${escapeHtml(state.settings.upiId || 'Add a UPI ID or payment QR in Settings.')}</p></div></div>`}</div><div class="totals"><div class="total-row"><span>Bill total</span><strong>${money(model.charges)}</strong></div><div class="total-row"><span>Payments applied to bill</span><strong>- ${money(model.payments)}</strong></div><div class="total-row grand"><span>Amount due</span><strong>${money(model.due)}</strong></div></div></section><footer class="invoice-foot">Thank you for choosing ${escapeHtml(state.settings.businessName)}. Fresh · Clean · Trusted</footer></article>`;
   }
 
   function renderInvoiceArea() {
-    if (!state.customers.length) {
-      $('#invoicePreviewHost').innerHTML = '<div class="empty">Add a customer before creating an invoice.</div>';
-      return;
-    }
-    const customerId = $('#invoiceCustomer').value || state.customers[0].id;
+    const customerId = $('#invoiceCustomer').value;
     const month = $('#invoiceMonth').value || currentMonth();
-    $('#invoiceCustomer').value = customerId;
     $('#invoiceMonth').value = month;
     const model = invoiceModel(customerId, month);
-    $('#invoicePreviewHost').innerHTML = invoiceHtml(model);
-    $('#printInvoice').innerHTML = invoiceHtml(model);
-    $('#invoiceMessage').value = fillMessage(model);
+    const bill = model ? invoiceHtml(model) : '';
+    $('#invoicePreviewHost').innerHTML = bill || '<div class="empty">Select a matching customer to see their bill.</div>';
+    $('#printInvoice').innerHTML = bill;
+    $('#invoiceMessage').value = model ? fillMessage(model) : '';
+    $$('.invoice-actions button').forEach(button => { button.disabled = !model; });
     renderBulkReminder(month);
     renderSendQueue(month);
   }
@@ -676,13 +677,13 @@
     }
     $('#bulkReminderCount').textContent = `${due.length} due`;
     $('#bulkReminderSummary').textContent = due.length ? `${due.length} customer${due.length === 1 ? ' has' : 's have'} an amount due for ${monthLabel(month)}. The reminder is generic so it can be shared to several contacts together.` : `No customers have an amount due for ${monthLabel(month)}.`;
-    $('#bulkReminderCustomers').innerHTML = due.map(({ customer, model }) => `<span class="reminder-customer-chip">${escapeHtml(customer.name)} <b>${money(model.due)}</b></span>`).join('');
+    $('#bulkReminderCustomers').innerHTML = due.map(({ customer, model }) => `<span class="reminder-customer-chip">${escapeHtml(Core.customerLabel(customer))} <b>${money(model.due)}</b></span>`).join('');
     $$('[data-action="share-bulk-reminder"], [data-action="copy-bulk-reminder"]').forEach(button => { button.disabled = !due.length; });
   }
 
   function renderSendQueue(month) {
     const ready = state.customers.map(customer => ({ customer, model: invoiceModel(customer.id, month) })).filter(item => item.model.charges > 0);
-    $('#sendQueue').innerHTML = ready.length ? ready.map(({ customer, model }) => `<div class="queue-row"><div><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.phone || 'Choose the WhatsApp contact when sharing')} · ${model.rows.length} delivery rows</small></div><span class="queue-due">${money(model.due)}</span><button class="btn whatsapp" type="button" data-share-customer="${customer.id}">Share image</button></div>`).join('') : '<div class="empty">No customers have entries for this month.</div>';
+    $('#sendQueue').innerHTML = ready.length ? ready.map(({ customer, model }) => `<div class="queue-row"><div><strong>${escapeHtml(Core.customerLabel(customer))}</strong><small>${escapeHtml(customer.phone || 'Choose the WhatsApp contact when sharing')} · ${model.rows.length} delivery rows</small></div><span class="queue-due">${money(model.due)}</span><button class="btn whatsapp" type="button" data-share-customer="${customer.id}">Share image</button></div>`).join('') : '<div class="empty">No customers have entries for this month.</div>';
   }
 
   function periodInvoiceNumber(customerId, start, end) {
@@ -709,7 +710,7 @@
 
   function compactBillHtml(model) {
     const s = state.settings;
-    return `<article class="compact-bill"><header class="compact-brand"><img src="${escapeHtml(s.logo || 'assets/aadya-logo.png')}" alt="${escapeHtml(s.businessName)}"><div><strong>${escapeHtml(s.businessName)}</strong><span>${escapeHtml(s.phone)}</span><span>Bill: ${escapeHtml(model.invoiceNumber)} · ${escapeHtml(dateLabel(model.billDate))}</span></div></header><h4 class="compact-customer">${escapeHtml(model.customer.name)}</h4><p class="compact-period">${escapeHtml(dateLabel(model.range.start))} to ${escapeHtml(dateLabel(model.range.end))}</p><dl class="compact-facts"><div><dt>Total milk</dt><dd>${number(model.milkLitres)} L</dd></div><div><dt>Milk rate</dt><dd>${escapeHtml(milkRateLabel(model))}</dd></div><div><dt>Milk amount</dt><dd>${money(model.milkAmount)}</dd></div><div><dt>Curd / other</dt><dd>${money(model.curdAmount)} / ${money(model.otherAmount)}</dd></div></dl><div class="compact-payment"><div class="compact-totals"><div><span>Bill total</span><strong>${money(model.charges)}</strong></div><div><span>Received</span><strong>${money(model.payments)}</strong></div><div class="compact-due"><span>Amount to pay</span><strong>${money(model.due)}</strong></div>${model.credit > 0 ? `<small>Credit in period: ${money(model.credit)}</small>` : ''}</div>${s.paymentQr ? `<div class="compact-qr"><img src="${escapeHtml(s.paymentQr)}" alt="Payment QR"><span>Scan & pay</span></div>` : `<div class="compact-upi"><strong>Payment</strong><span>${escapeHtml(s.upiId || s.phone || 'Contact Aadya Farms')}</span></div>`}</div><footer class="compact-footer">${s.upiId && s.paymentQr ? escapeHtml(s.upiId) + ' · ' : ''}Thank you for choosing ${escapeHtml(s.businessName)}.</footer></article>`;
+    return `<article class="compact-bill"><header class="compact-brand"><img src="${escapeHtml(s.logo || 'assets/aadya-logo.png')}" alt="${escapeHtml(s.businessName)}"><div><strong>${escapeHtml(s.businessName)}</strong><span>${escapeHtml(s.phone)}</span><span>Bill: ${escapeHtml(model.invoiceNumber)} · ${escapeHtml(dateLabel(model.billDate))}</span></div></header><h4 class="compact-customer">${escapeHtml(model.customer.name)}</h4>${model.customer.address?.trim() ? `<p class="compact-address">${escapeHtml(model.customer.address)}</p>` : ''}<p class="compact-period">${escapeHtml(dateLabel(model.range.start))} to ${escapeHtml(dateLabel(model.range.end))}</p><dl class="compact-facts"><div><dt>Total milk</dt><dd>${number(model.milkLitres)} L</dd></div><div><dt>Milk rate</dt><dd>${escapeHtml(milkRateLabel(model))}</dd></div><div><dt>Milk amount</dt><dd>${money(model.milkAmount)}</dd></div><div><dt>Curd / other</dt><dd>${money(model.curdAmount)} / ${money(model.otherAmount)}</dd></div></dl><div class="compact-payment"><div class="compact-totals"><div><span>Bill total</span><strong>${money(model.charges)}</strong></div><div><span>Received</span><strong>${money(model.payments)}</strong></div><div class="compact-due"><span>Amount to pay</span><strong>${money(model.due)}</strong></div>${model.credit > 0 ? `<small>Credit in period: ${money(model.credit)}</small>` : ''}</div>${s.paymentQr ? `<div class="compact-qr"><img src="${escapeHtml(s.paymentQr)}" alt="Payment QR"><span>Scan & pay</span></div>` : `<div class="compact-upi"><strong>Payment</strong><span>${escapeHtml(s.upiId || s.phone || 'Contact Aadya Farms')}</span></div>`}</div><footer class="compact-footer">${s.upiId && s.paymentQr ? escapeHtml(s.upiId) + ' · ' : ''}Thank you for choosing ${escapeHtml(s.businessName)}.</footer></article>`;
   }
 
   function compactSheetsHtml(models) {
@@ -724,7 +725,7 @@
     try { Core.validateRange(start, end); if (!Core.validDate($('#billDate').value)) throw new Error('Choose a valid bill date.'); } catch (reason) { error = reason.message; }
     $('#billCustomerList').innerHTML = state.customers.length ? state.customers.map(customer => {
       const model = error ? null : Core.periodSummary(state, customer.id, start, end);
-      return `<label class="bill-customer-choice"><input type="checkbox" data-bill-customer="${escapeHtml(customer.id)}" ${selectedBillCustomers.has(customer.id) ? 'checked' : ''}><span><strong>${escapeHtml(customer.name)}</strong><small>${model ? `${number(model.milkLitres)} L · Bill ${money(model.charges)} · Paid ${money(model.payments)}` : 'Select a valid period'}${model && !model.entries.length && !model.paymentRows.length ? ' · No records' : ''}</small></span><b>${model ? money(model.due) : ''}</b></label>`;
+      return `<label class="bill-customer-choice"><input type="checkbox" data-bill-customer="${escapeHtml(customer.id)}" ${selectedBillCustomers.has(customer.id) ? 'checked' : ''}><span><strong>${escapeHtml(Core.customerLabel(customer))}</strong><small>${model ? `${number(model.milkLitres)} L · Bill ${money(model.charges)} · Paid ${money(model.payments)}` : 'Select a valid period'}${model && !model.entries.length && !model.paymentRows.length ? ' · No records' : ''}</small></span><b>${model ? money(model.due) : ''}</b></label>`;
     }).join('') : '<div class="empty">Add customers to print their bills.</div>';
     const count = selectedBillCustomers.size;
     $('#batchBillStatus').textContent = error || `${count} ${count === 1 ? 'customer' : 'customers'} selected · ${Math.ceil(count / 8)} A4 ${count > 8 ? 'sheets' : 'sheet'}`;
@@ -795,9 +796,23 @@
         text(state.settings.businessName, brandX, 14, 10, bold, navy, brandWidth);
         text(`Ph: ${state.settings.phone || '-'}`, brandX, 24, 7, regular, gray, brandWidth);
         text(`Bill date: ${dateLabel(model.billDate)}`, brandX, 34, 7, regular, gray, brandWidth);
-        text(model.customer.name, left, 54, 10, bold);
-        text(`${dateLabel(model.range.start)} to ${dateLabel(model.range.end)}`, left, 66, 7.3, regular, gray);
-        text(`Invoice: ${model.invoiceNumber}`, left, 77, 6.7, regular, gray);
+        text(model.customer.name, left, 51, 10, bold);
+        const address = safeText(String(model.customer.address || '').replace(/\s+/g, ' ').trim());
+        let addressSize = 7, addressLines;
+        do {
+          addressLines = wrapBillText(address, width - 18, s => regular.widthOfTextAtSize(s, addressSize));
+          if (addressLines.length <= 2 || addressSize <= 6) break;
+          addressSize -= 0.5;
+        } while (true);
+        addressLines.slice(0, 2).forEach((s, i) => {
+          if (i === 1 && addressLines.length > 2) {
+            while (s && regular.widthOfTextAtSize(s + '...', addressSize) > width - 18) s = s.slice(0, -1);
+            s += '...';
+          }
+          text(s, left, 60 + i * 8, addressSize, regular, gray);
+        });
+        text(`${dateLabel(model.range.start)} to ${dateLabel(model.range.end)}`, left, 79, 7, regular, gray, width * .52);
+        text(`Invoice: ${model.invoiceNumber}`, right, 79, 6.7, regular, gray, width * .40, 'right');
         text(`Milk: ${number(model.milkLitres)} L`, left, 90, 8, bold, navy, 100);
         text(`Rate: ${milkRateLabel(model, cash)}`, right, 90, 7.3, regular, navy, width - 125, 'right');
         text(`Milk: ${cash(model.milkAmount)}`, left, 103, 7.5, regular, navy, 100);
@@ -882,7 +897,7 @@
 
   function updateCustomerMode() {
     $('#customerModeLabel').textContent = editingCustomerId ? 'EDIT CUSTOMER' : 'NEW CUSTOMER';
-    $('#customerFormTitle').textContent = editingCustomerId ? `Editing ${customerName(editingCustomerId)}` : 'Add a customer';
+    $('#customerFormTitle').textContent = editingCustomerId ? `Editing ${customerLabelById(editingCustomerId)}` : 'Add a customer';
     $('#customerSaveButton').textContent = editingCustomerId ? 'Save changes' : 'Add customer';
   }
 
@@ -919,7 +934,7 @@
   async function deleteCustomer(id) {
     if (!requireAdmin('Operators cannot delete customer profiles.')) return;
     const customer = customerById(id); if (!customer) return;
-    if (!await showConfirm('Delete customer?', `${customer.name} and all delivery/payment entries will be removed.`)) return;
+    if (!await showConfirm('Delete customer?', `${Core.customerLabel(customer)} and all delivery/payment entries will be removed.`)) return;
     state.customers = state.customers.filter(item => item.id !== id);
     state.entries = state.entries.filter(item => item.customerId !== id);
     state.payments = state.payments.filter(item => item.customerId !== id);
@@ -1056,7 +1071,7 @@
   async function deletePayment(id) {
     const payment = state.payments.find(item => item.id === id);
     if (!payment) return;
-    const confirmed = await showConfirm('Delete payment?', `Remove ${money(payment.amount)} received from ${customerName(payment.customerId)} on ${dateLabel(payment.date)} and applied to the ${monthLabel(Core.paymentBillMonth(payment))} bill? The amount due will be recalculated.`);
+    const confirmed = await showConfirm('Delete payment?', `Remove ${money(payment.amount)} received from ${customerLabelById(payment.customerId)} on ${dateLabel(payment.date)} and applied to the ${monthLabel(Core.paymentBillMonth(payment))} bill? The amount due will be recalculated.`);
     if (!confirmed) return;
     Core.removePayment(state, id); saveState(); renderAll(); toast('Payment deleted. Bills updated.');
   }
@@ -1161,8 +1176,15 @@
     drawText(model.invoiceNumber, 430, y - 28, 10, bold, navy);
     drawText(dateLabel(todayISO()), 430, y - 44, 8, regular, gray); y -= 78;
     page.drawLine({ start: { x: margin, y }, end: { x: size[0] - margin, y }, thickness: 1.5, color: navy }); y -= 24;
-    drawText(`Bill to: ${model.customer.name}`, margin, y, 11, bold, navy); drawText(model.customer.phone || '', margin, y - 16, 8.5, regular, gray); drawText((model.customer.address || '').slice(0, 58), margin, y - 30, 8, regular, gray);
-    drawText('AMOUNT TO PAY', 400, y, 7.5, bold, teal); drawText(`Rs. ${model.due.toFixed(2)}`, 400, y - 25, 20, bold, wine); y -= 62;
+    drawText('AMOUNT TO PAY', 400, y, 7.5, bold, teal); drawText(`Rs. ${model.due.toFixed(2)}`, 400, y - 25, 20, bold, wine);
+    const nameLines = wrapBillText(`Bill to: ${model.customer.name}`, 344, s => bold.widthOfTextAtSize(s, 11));
+    for (const nameLine of nameLines) { drawText(nameLine, margin, y, 11, bold, navy); y -= 14; }
+    const addressLines = wrapBillText(model.customer.address, 344, s => regular.widthOfTextAtSize(s, 8.5));
+    for (const s of [...addressLines, model.customer.phone].filter(Boolean)) {
+      if (y < 85) addPage(false);
+      drawText(s, margin, y, 8.5, regular, gray); y -= 12;
+    }
+    y -= addressLines.length || model.customer.phone ? 24 : 40;
     drawText(`${dateLabel(model.range.start)} - ${dateLabel(model.range.end)}`, margin, y, 8.5, bold, navy); drawText('Entries are listed from earliest to latest.', 325, y, 7.5, regular, gray); y -= 12; drawTableHeader();
     model.rows.forEach(row => {
       if (y < 92) addPage(true);
@@ -1192,6 +1214,24 @@
     });
   }
 
+  // Both canvas and PDF measure text in their own units. Wrap even a long,
+  // unbroken flat/building identifier rather than dropping the end of it.
+  function wrapBillText(value, width, measure) {
+    const words = String(value || '').trim().split(/\s+/).filter(Boolean), lines = [];
+    let line = '';
+    for (const word of words) {
+      const candidate = line ? line + ' ' + word : word;
+      if (measure(candidate) <= width) { line = candidate; continue; }
+      if (line) { lines.push(line); line = ''; }
+      for (const char of word) {
+        if (line && measure(line + char) > width) { lines.push(line); line = ''; }
+        line += char;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
   function fitCanvasText(context, value, maxWidth) {
     const text = String(value ?? '');
     if (context.measureText(text).width <= maxWidth) return text;
@@ -1211,11 +1251,14 @@
   async function makeInvoiceImage(model) {
     const width = 1400;
     const rowHeights = model.rows.map(row => row.notes ? 74 : 58);
-    const height = Math.max(1100, 520 + rowHeights.reduce((sum, value) => sum + value, 0) + 410);
-    if (height > 14000) throw new Error('This bill is too long for one image. Download the PDF instead.');
     const canvas = document.createElement('canvas');
-    canvas.width = width; canvas.height = height;
     const context = canvas.getContext('2d');
+    context.font = '21px system-ui, sans-serif';
+    const contactLines = [...wrapBillText(model.customer.address, 700, s => context.measureText(s).width), model.customer.phone].filter(Boolean);
+    const extraHeight = Math.max(0, contactLines.length - 1) * 28;
+    const height = extraHeight + Math.max(1100, 520 + rowHeights.reduce((sum, value) => sum + value, 0) + 410);
+    if (height > 14000) throw new Error('This bill is too long for one image. Download the PDF instead.');
+    canvas.width = width; canvas.height = height;
     const margin = 72; const right = width - margin; const contentWidth = width - margin * 2;
     const colors = { ink: '#18313d', muted: '#63747c', line: '#dce4e7', soft: '#f1f5f5', wine: '#7f1020', teal: '#087f73', white: '#ffffff' };
     context.fillStyle = colors.white; context.fillRect(0, 0, width, height);
@@ -1240,12 +1283,12 @@
     context.textAlign = 'left'; context.fillStyle = colors.muted; context.font = '800 18px system-ui, sans-serif'; context.fillText('BILL TO', margin, 236);
     context.fillStyle = colors.ink; context.font = '700 30px system-ui, sans-serif'; context.fillText(fitCanvasText(context, model.customer.name, 650), margin, 278);
     context.fillStyle = colors.muted; context.font = '21px system-ui, sans-serif';
-    context.fillText(fitCanvasText(context, [model.customer.phone, model.customer.address].filter(Boolean).join(' · '), 700), margin, 315);
+    contactLines.forEach((s, i) => context.fillText(s, margin, 315 + i * 28));
     context.fillStyle = colors.teal; context.font = '800 18px system-ui, sans-serif'; context.textAlign = 'right'; context.fillText('AMOUNT TO PAY', right, 236);
     context.fillStyle = colors.wine; context.font = '800 47px system-ui, sans-serif'; context.fillText(money(model.due), right, 288);
     context.fillStyle = colors.muted; context.font = '20px system-ui, sans-serif'; context.fillText(`${dateLabel(model.range.start)} – ${dateLabel(model.range.end)}`, right, 323);
 
-    let y = 360;
+    let y = 360 + extraHeight;
     context.fillStyle = colors.soft; context.fillRect(margin, y, contentWidth, 56);
     const columns = { index: margin + 18, date: margin + 75, item: margin + 300, quantity: margin + 830, rate: margin + 1035, amount: right - 12 };
     context.fillStyle = colors.muted; context.font = '800 17px system-ui, sans-serif'; context.textAlign = 'left';
@@ -1451,7 +1494,12 @@
       if (button.dataset.whatsappPause) confirmPauseOnWhatsApp(button.dataset.whatsappPause);
       if (button.dataset.whatsappCustomer) { const customer = customerById(button.dataset.whatsappCustomer); openWhatsApp(customer?.phone, `Hi ${customer?.name || ''}, `); }
       if (button.dataset.returnBottle) markBottleReturned(button.dataset.returnBottle);
-      if (button.dataset.invoiceCustomer) { setView('invoices'); $('#invoiceCustomer').value = button.dataset.invoiceCustomer; renderInvoiceArea(); }
+      if (button.dataset.invoiceCustomer) {
+        const select = $('#invoiceCustomer');
+        const search = select.previousElementSibling;
+        if (search?.matches('[data-customer-picker-search]') && search.value) { search.value = ''; renderCustomerSelects(); }
+        select.value = button.dataset.invoiceCustomer; setView('invoices');
+      }
       if (button.dataset.deleteEntry) { state.entries = state.entries.filter(entry => entry.id !== button.dataset.deleteEntry); saveState(); renderAll(); toast('Entry deleted.'); }
       if (button.dataset.shareCustomer) await shareInvoiceImage(button.dataset.shareCustomer, $('#invoiceMonth').value);
       if (button.dataset.action === 'view-dashboard-ledger') { $('#ledgerMonth').value = $('#dashboardMonth').value || currentMonth(); setView('ledger'); renderLedger(); }
@@ -1496,7 +1544,7 @@
     setInterval(() => pullOnlineState(), 20000);
   }
 
-  if (!hasDOM && typeof module !== 'undefined') module.exports = { calculateAmount, getBulkDates, monthRange, aggregateInvoiceRows, defaultState, invoiceModel, makeInvoicePdf, makeCompactBillsPdf,
+  if (!hasDOM && typeof module !== 'undefined') module.exports = { calculateAmount, getBulkDates, monthRange, aggregateInvoiceRows, defaultState, invoiceModel, invoiceHtml, compactBillHtml, wrapBillText, makeInvoiceImage, makeInvoicePdf, makeCompactBillsPdf,
     setStateForTest: value => { state = value; }, getStateForTest: () => state };
   if (hasDOM) init();
 })();
