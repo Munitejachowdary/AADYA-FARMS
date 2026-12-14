@@ -22,7 +22,13 @@ The header displays `Saved online · shared` when synchronization succeeds. Chan
 
 The ChatGPT-hosted site is restricted by its Sites access list. The standalone
 Cloudflare Worker must be protected by Cloudflare Access. In both environments,
-the backend additionally accepts only these authenticated emails:
+the backend includes the following accounts by default. Only the owner can add
+users and routes under **Settings → Users and delivery routes**. New users also
+need access through the hosting provider. Directory data is stored separately
+in ledger_state row 2 and is excluded from ledger backups.
+
+- `aadyafarms08a@gmail.com` (owner)
+- `durusandeeps@gmail.com` (operator)
 
 - `aadyafarms08@gmail.com`
 - `muniteja@mcsquared.ai`

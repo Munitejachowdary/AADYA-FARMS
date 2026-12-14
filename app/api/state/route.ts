@@ -1,16 +1,36 @@
-import { eq, sql } from "drizzle-orm";
-import { getAuthenticatedUser } from "../../authenticated-user";
+import { and, eq, sql } from "drizzle-orm";
+import { currentUser } from "./directory";
 import { getDb } from "../../../db";
 import { ledgerState } from "../../../db/schema";
 import { getRoleForEmail, operatorMutationError } from "./access.js";
 
-type UserRole = "admin" | "operator";
-
-async function currentUser() {
-  const identity = await getAuthenticatedUser();
-  if (!identity) return null;
-  const role = getRoleForEmail(identity.email) as UserRole | null;
-  return role ? { ...identity, role } : null;
+export async function PATCH(request: Request) {
+  const user = await currentUser();
+  if (!user?.info.owner) return Response.json({ error: "Only the owner can add users or routes." }, { status: 403 });
+  const input = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const invalid = (error: string) => Response.json({ error }, { status: 400 });
+  const { users, routes } = user.directory;
+  if (input?.action === "user") {
+    const email = String(input.email ?? "").trim().toLowerCase();
+    if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
+        (input.role !== "admin" && input.role !== "operator")) return invalid("Check the email and role.");
+    if (getRoleForEmail(email, users)) return invalid("This account already has access.");
+    users.push({ email, role: input.role });
+  } else if (input?.action === "route") {
+    const name = String(input.name ?? "").trim();
+    const partner = String(input.partner ?? "").trim();
+    if (!name || name.length > 80 || partner.length > 80) return invalid("Enter a route name and use up to 80 characters per field.");
+    if (routes.some(route => route.name.toLowerCase() === name.toLowerCase())) return invalid("Route already exists.");
+    routes.push({ id: crypto.randomUUID(), name, partner });
+  } else return invalid("Choose a user or route.");
+  const db = getDb();
+  const values = { data: JSON.stringify(user.directory), updatedAt: new Date().toISOString(), updatedBy: user.email };
+  const saved = user.revision
+    ? await db.update(ledgerState).set({ ...values, revision: user.revision + 1 })
+        .where(and(eq(ledgerState.id, 2), eq(ledgerState.revision, user.revision))).returning()
+    : await db.insert(ledgerState).values({ id: 2, ...values }).onConflictDoNothing().returning();
+  if (!saved.length) return Response.json({ error: "Another change was saved. Please retry." }, { status: 409 });
+  return Response.json({ ok: true });
 }
 
 function validLedger(value: unknown): value is Record<string, unknown> {
@@ -26,8 +46,8 @@ export async function GET() {
   if (!user) return Response.json({ error: "Sign in with an allowed account." }, { status: 401, headers });
   try {
     const [record] = await getDb().select().from(ledgerState).where(eq(ledgerState.id, 1)).limit(1);
-    if (!record) return Response.json({ state: null, revision: 0, user: user.email, role: user.role }, { headers });
-    return Response.json({ state: JSON.parse(record.data), revision: record.revision, updatedAt: record.updatedAt, updatedBy: record.updatedBy, user: user.email, role: user.role }, { headers });
+    if (!record) return Response.json({ ...user.info, state: null, revision: 0, user: user.email, role: user.role }, { headers });
+    return Response.json({ ...user.info, state: JSON.parse(record.data), revision: record.revision, updatedAt: record.updatedAt, updatedBy: record.updatedBy, user: user.email, role: user.role }, { headers });
   } catch (error) {
     console.error("ledger GET failed", error);
     return Response.json({ error: "The online ledger is temporarily unavailable." }, { status: 503 });

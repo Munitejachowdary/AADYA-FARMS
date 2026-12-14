@@ -28,7 +28,7 @@
     if (!Number.isFinite(quantity) || quantity < 0) throw new Error('Enter a valid milk quantity.');
     const customer = { ...(existing || {}), id: existing ? existing.id : newId, name,
       phone: String(values.phone || '').replace(/[^0-9+]/g, ''), address: String(values.address || '').trim(),
-      routeId: values.routeId === 'route2' ? 'route2' : 'route1',
+      routeId: String(values.routeId || 'route1'),
       defaultQty: quantity, defaultUnit: values.defaultUnit === 'ml' ? 'ml' : 'L', createdAt: existing?.createdAt || createdDate };
     if (!existing && data.customers.some(item => item.id === newId)) throw new Error('Please try adding this customer again.');
     if (existing) data.customers[data.customers.indexOf(existing)] = customer;
@@ -147,6 +147,7 @@
     if (!pending.length) throw new Error('Tick a customer and enter milk or an extra item.');
     const createdAt = Date.now();
     const entries = pending.map((entry, index) => ({ id: idFactory(index), date: values.date, ...entry,
+      ...(values.rideDelivery ? { rideDelivery: true } : {}),
       amount: round(entry.item.toLowerCase() === 'milk' && entry.unit === 'ml' ? entry.quantity / 1000 * entry.rate : entry.quantity * entry.rate), createdAt: createdAt + index }));
     data.entries.push(...entries);
     return entries;
@@ -264,7 +265,16 @@
     return data.farmers.map(farmer => farmerMonthSummary(data, farmer.id, month));
   }
 
-  const api = { round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
+  function rideStops(data, route, date) {
+    const delivered = new Set(data.entries.filter(entry => entry.date === date &&
+      (entry.rideDelivery || String(entry.item).toLowerCase() === 'milk')).map(entry => entry.customerId));
+    return data.customers.filter(customer => (customer.routeId || 'route1') === route &&
+      !activeSupplyPause(data, customer.id, date))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(customer => ({ customer, done: delivered.has(customer.id) }));
+  }
+
+  const api = { rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
     supplyPauseRecords, addSupplyPause, removeSupplyPause, activeSupplyPause, addDailyEntries, markBottleReturned,
     saveFarmer, addFarmerCollection, farmerCollectionRecords, removeFarmerCollection, addFarmerPayment, farmerPaymentRecords, removeFarmerPayment, farmerMonthSummary, farmerMonthSummaries };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

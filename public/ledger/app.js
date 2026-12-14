@@ -118,7 +118,12 @@
   }
 
   async function pushOnlineState() {
-    if (cloudSaving || !navigator.onLine) return;
+    if (!navigator.onLine) return;
+    if (cloudSaving) {
+      clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = setTimeout(pushOnlineState, 250);
+      return;
+    }
     cloudSaving = true;
     let restoreOnlineCopy = false;
     try {
@@ -157,6 +162,13 @@
       if (!response.ok) throw new Error(result.error || 'Online ledger unavailable');
       currentUserRole = result.role === 'admin' ? 'admin' : 'operator';
       currentUserEmail = String(result.user || '');
+      $('#ownerPanel').hidden = !result.owner;
+      $('#userList').innerHTML = (result.users || []).map(user => `<p>${escapeHtml(user.email)} · ${escapeHtml(user.role)}</p>`).join('');
+      if (JSON.stringify(extraRoutes) !== JSON.stringify(result.routes || [])) {
+        extraRoutes = result.routes || [];
+        localStorage.setItem('aadyaRoutes', JSON.stringify(extraRoutes));
+        renderRouteSelects();
+      }
       applyRoleUi();
       if (result.state && (force || Number(result.revision || 0) > cloudRevision)) {
         state = { ...defaultState(), ...result.state, settings: { ...defaultState().settings, ...result.state.settings } };
@@ -184,8 +196,12 @@
 
   function customerById(id) { return state.customers.find(customer => customer.id === id); }
   function customerLabelById(id) { return Core.customerLabel(customerById(id)); }
-  function customerRouteId(customer) { return customer?.routeId === 'route2' ? 'route2' : 'route1'; }
+  let extraRoutes = hasDOM ? JSON.parse(localStorage.getItem('aadyaRoutes') || '[]') : [];
+  function routeIds() { return ['route1', 'route2', ...extraRoutes.map(route => route.id)]; }
+  function customerRouteId(customer) { return customer?.routeId || 'route1'; }
   function routeDetails(routeId) {
+    const extra = extraRoutes.find(route => route.id === routeId);
+    if (extra) return extra;
     const id = routeId === 'route2' ? 'route2' : 'route1';
     const number = id === 'route2' ? '2' : '1';
     return { id, name: String(state.settings[`route${number}Name`] || `Route ${number}`).trim() || `Route ${number}`,
@@ -295,10 +311,11 @@
   }
 
   function renderRouteSelects() {
+    $('#routeList').innerHTML = routeIds().map(id => `<p>${escapeHtml(routeLabel(id))}</p>`).join('');
     $$('[data-route-select]').forEach(select => {
       const selected = select.value;
       const allOption = select.dataset.allowAll === 'true' ? '<option value="all">All routes</option>' : '';
-      select.innerHTML = `${allOption}<option value="route1">${escapeHtml(routeLabel('route1'))}</option><option value="route2">${escapeHtml(routeLabel('route2'))}</option>`;
+      select.innerHTML = allOption + routeIds().map(id => `<option value="${escapeHtml(id)}">${escapeHtml(routeLabel(id))}</option>`).join('');
       if ([...select.options].some(option => option.value === selected)) select.value = selected;
       else if (select.dataset.allowAll === 'true') select.value = 'all';
     });
@@ -348,8 +365,123 @@
     });
   }
 
-  function extraRowHtml() {
-    return `<div class="daily-extra-row"><select name="extraItem"><option>Curd</option><option>Eggs</option><option>Other</option></select><input name="extraQty" type="number" min="0.01" step="0.01" value="1" aria-label="Extra quantity"><select name="extraUnit" aria-label="Extra unit"><option value="item">item</option><option value="pack">pack</option><option value="L">L</option><option value="ml">ml</option></select><input name="extraRate" type="number" min="0" step="0.01" placeholder="Rate ₹" aria-label="Extra rate"><button class="icon-btn danger" type="button" data-action="remove-daily-extra" aria-label="Remove extra item">×</button></div>`;
+  function extraRowHtml(rideProduct = false) {
+    const required = rideProduct ? 'required' : '';
+    return `<div class="daily-extra-row">
+      <select name="extraItem" aria-label="Product"><option>Curd</option><option>Paneer</option><option>Ghee</option><option>Eggs</option><option>Other</option></select>
+      <input name="extraQty" type="number" min="0.001" step="0.001" value="1" aria-label="Product quantity" ${required}>
+      <select name="extraUnit" aria-label="Product unit"><option>item</option><option>pack</option><option>kg</option><option>g</option><option>L</option><option>ml</option></select>
+      <input name="extraRate" type="number" min="0" step="0.01" placeholder="₹ per unit" aria-label="Price per selected unit in rupees" ${required}>
+      <button class="icon-btn danger" type="button" data-action="remove-daily-extra" aria-label="Remove product">×</button>
+    </div>`;
+  }
+
+  function readProducts(container) {
+    return $$('.daily-extra-row', container).map(extra => ({
+      item: $('[name="extraItem"]', extra).value,
+      quantity: $('[name="extraQty"]', extra).value,
+      unit: $('[name="extraUnit"]', extra).value,
+      rate: $('[name="extraRate"]', extra).value
+    }));
+  }
+
+  let ride = null;
+  function renderRide() {
+    $('#rideStart').hidden = !!ride;
+    const panel = $('#rideStop');
+    panel.replaceChildren();
+    if (!ride) return;
+    const { route, date } = ride;
+    const stops = Core.rideStops(state, route, date);
+    const count = stops.filter(stop => stop.done).length;
+    const pending = stops.findIndex(stop => !stop.done);
+    let index = stops.findIndex(stop => stop.customer.id === ride.id);
+    if (index < 0) index = pending;
+    panel.innerHTML = `<div class="panel-head wrap"><strong>${escapeHtml(routeLabel(route))} · ${dateLabel(date)}</strong>
+      <button type="button" class="text-btn" id="endRide">${pending < 0 ? 'Finish' : 'Exit ride'}</button></div>
+      <progress style="width:100%;accent-color:#087f73" value="${count}" max="${stops.length || 1}"></progress>
+      <p class="muted">${count} of ${stops.length} delivered</p>`;
+    $('#endRide').onclick = () => { ride = null; renderRide(); };
+    if (pending < 0) {
+      panel.insertAdjacentHTML('beforeend', stops.length ? '<h3>Ride complete</h3>' : '<h3>No scheduled stops for this route and date.</h3>');
+      return;
+    }
+    const { customer, done } = stops[index];
+    ride.id = customer.id;
+    panel.insertAdjacentHTML('beforeend', `
+      <div class="panel-head">
+        <button class="btn ghost" id="prevStop" type="button">Previous</button>
+        <strong>${index + 1} / ${stops.length}</strong>
+        <button class="btn ghost" id="nextStop" type="button">Next</button>
+      </div>
+      <h2>${escapeHtml(customer.name)}</h2>
+      <p>${escapeHtml(customer.address || 'No address saved')}</p>
+      <p>${escapeHtml(customer.phone || '')}</p>
+      ${done ? '<strong class="route-chip">Delivered</strong>' : `<form class="form-grid" id="deliver">
+        <label>Milk quantity<input type="number" name="quantity" min="0" step="0.001" value="${Number(customer.defaultQty ?? 1)}" required></label>
+        <label>Unit<select name="unit"><option>L</option><option${customer.defaultUnit === 'ml' ? ' selected' : ''}>ml</option></select></label>
+        <label>Rate per litre ₹<input type="number" name="rate" min="0" step="0.01" value="${Number(state.settings.defaultMilkRate)}" required></label>
+        <label class="bottle-return-field">Bottle returned<input name="bottleReturned" type="checkbox" checked></label>
+        <div class="span-2">
+          <button type="button" id="addRideProduct" class="btn ghost">+ Add product</button>
+          <p class="field-help">Set milk to 0 for products only. Enter the price per selected unit.</p>
+          <div class="daily-extras"></div>
+        </div>
+        <button type="submit" class="btn primary span-2">Mark delivered</button>
+      </form>`}`);
+    function move(offset) {
+      ride.id = stops[(index + offset + stops.length) % stops.length].customer.id;
+      renderRide();
+    }
+    $('#prevStop').onclick = () => move(-1);
+    $('#nextStop').onclick = () => move(1);
+    if (done) return;
+    $('#addRideProduct').onclick = () => {
+      const products = $('#deliver .daily-extras');
+      products.insertAdjacentHTML('beforeend', extraRowHtml(true));
+      products.lastElementChild.querySelector('select').focus();
+    };
+    $('#deliver').onsubmit = event => {
+      event.preventDefault();
+      if (ride?.id !== customer.id || !event.currentTarget.isConnected) return;
+      const row = Object.fromEntries(new FormData(event.currentTarget));
+      try {
+        const extras = readProducts(event.currentTarget);
+        if (!Number(row.quantity) && !extras.length) return toast('Enter milk or add a product.');
+        Core.addDailyEntries(state, { date, rideDelivery: true, rows: [{ ...row, extras, customerId: customer.id, selected: true,
+          bottleReturned: !!row.bottleReturned }] }, () => uid('entry'));
+        ride.id = stops.slice(index + 1).find(stop => !stop.done)?.customer.id;
+        saveState();
+        renderAll();
+        const button = $('#deliver button[type="submit"]');
+        if (button) {
+          button.disabled = true;
+          setTimeout(() => { button.disabled = false; }, 700);
+        }
+      } catch (error) { toast(error.message); }
+    };
+  }
+
+  async function createDirectoryItem(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const action = form.dataset.create;
+    const values = Object.fromEntries(new FormData(form));
+    if (action === 'route' && routeIds().some(id => routeDetails(id).name.toLowerCase() === values.name.trim().toLowerCase())) {
+      return toast('Route already exists.');
+    }
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/state', { method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, ...values }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      form.reset();
+      await pullOnlineState();
+      toast(action === 'user' ? 'User added.' : 'Route added.');
+    } catch (error) { toast(error.message); }
+    finally { button.disabled = false; }
   }
 
   function renderDailyCustomers() {
@@ -361,7 +493,7 @@
       .filter(customer => (routeFilter === 'all' || customerRouteId(customer) === routeFilter) && Core.matchesCustomer(customer, query))
       .sort((a, b) => customerRouteId(a).localeCompare(customerRouteId(b)) || a.name.localeCompare(b.name));
     const selectedRoute = routeFilter === 'all' ? null : routeDetails(routeFilter);
-    $('#dailyRoutePartner').textContent = selectedRoute ? (selectedRoute.partner ? `Delivery partner: ${selectedRoute.partner}` : `${selectedRoute.name} · Add the delivery partner name in Settings.`) : 'Showing both routes. Choose one route to prepare a partner’s delivery list.';
+    $('#dailyRoutePartner').textContent = selectedRoute ? (selectedRoute.partner ? `Delivery partner: ${selectedRoute.partner}` : `${selectedRoute.name} · Add the delivery partner name in Settings.`) : 'Showing all routes. Choose one route to prepare a partner’s delivery list.';
     list.innerHTML = customers.length ? customers.map(customer => {
       const route = routeDetails(customerRouteId(customer));
       const pause = Core.activeSupplyPause(state, customer.id, date);
@@ -383,7 +515,7 @@
       customerId: row.dataset.dailyRow, selected: row.querySelector('[name="selected"]').checked,
       quantity: row.querySelector('[name="quantity"]').value, unit: row.querySelector('[name="unit"]').value,
       rate: row.querySelector('[name="rate"]').value, bottleReturned: row.querySelector('[name="bottleReturned"]').checked, notes: row.querySelector('[name="notes"]').value,
-      extras: [...row.querySelectorAll('.daily-extra-row')].map(extra => ({ item: extra.querySelector('[name="extraItem"]').value, quantity: extra.querySelector('[name="extraQty"]').value, unit: extra.querySelector('[name="extraUnit"]').value, rate: extra.querySelector('[name="extraRate"]').value }))
+      extras: readProducts(row)
     }));
     try {
       const entries = Core.addDailyEntries(state, { date: form.elements.date.value, rows }, index => uid(`entry${index}`));
@@ -871,6 +1003,7 @@
 
   function renderAll() {
     renderRouteSelects();
+    renderRide();
     renderCustomerSelects();
     renderFarmerSelects();
     seedFormDates();
@@ -1258,7 +1391,10 @@
     const extraHeight = Math.max(0, contactLines.length - 1) * 28;
     const height = extraHeight + Math.max(1100, 520 + rowHeights.reduce((sum, value) => sum + value, 0) + 410);
     if (height > 14000) throw new Error('This bill is too long for one image. Download the PDF instead.');
-    canvas.width = width; canvas.height = height;
+    const scale = Math.min(2, 16000 / height, Math.sqrt(16000000 / (width * height)));
+    canvas.width = Math.ceil(width * scale); canvas.height = Math.ceil(height * scale);
+    context.scale(scale, scale);
+    context.imageSmoothingQuality = 'high';
     const margin = 72; const right = width - margin; const contentWidth = width - margin * 2;
     const colors = { ink: '#18313d', muted: '#63747c', line: '#dce4e7', soft: '#f1f5f5', wine: '#7f1020', teal: '#087f73', white: '#ffffff' };
     context.fillStyle = colors.white; context.fillRect(0, 0, width, height);
@@ -1463,6 +1599,13 @@
       const billMonth = $('#paymentForm [name="billMonth"]');
       if (billMonth.dataset.userSet !== 'true') billMonth.value = previousMonthForDate(event.target.value);
     });
+    $$('[data-create]').forEach(form => form.addEventListener('submit', createDirectoryItem));
+    $('#rideStart').elements.date.value = todayISO();
+    $('#rideStart').onsubmit = event => {
+      event.preventDefault();
+      ride = Object.fromEntries(new FormData(event.currentTarget));
+      renderRide();
+    };
     $('#dailyListForm').addEventListener('submit', event => { event.preventDefault(); submitDailyList(event.currentTarget); });
     $('#dailyCustomerSearch').addEventListener('input', renderDailyCustomers);
     $('#dailyEntryDate').addEventListener('change', renderDailyCustomers);
@@ -1529,8 +1672,8 @@
   function registerWebMcp() {
     const context = document.modelContext; if (!context?.registerTool) return;
     const register = tool => { try { Promise.resolve(context.registerTool(tool)).catch(console.warn); } catch (error) { console.warn(error); } };
-    register({ name: 'create_customer', title: 'Create customer', description: 'Add a customer to the Aadya Farms ledger and assign a delivery route.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, phone: { type: 'string' }, address: { type: 'string' }, routeId: { type: 'string', enum: ['route1', 'route2'] } }, required: ['name'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute(input) { const customer = { id: uid('cust'), name: String(input.name).trim(), phone: String(input.phone || '').replace(/[^0-9+]/g, ''), address: String(input.address || ''), routeId: input.routeId === 'route2' ? 'route2' : 'route1', defaultQty: 1, defaultUnit: 'L', createdAt: todayISO() }; state.customers.push(customer); saveState(); renderAll(); return { id: customer.id, name: customer.name, routeId: customer.routeId }; } });
-    register({ name: 'add_delivery_range', title: 'Add delivery range', description: 'Add daily or alternate-day milk or curd entries for one customer and date range, skipping saved no-milk dates.', inputSchema: { type: 'object', properties: { customerId: { type: 'string' }, startDate: { type: 'string' }, endDate: { type: 'string' }, item: { type: 'string', enum: ['Milk', 'Curd', 'Other'] }, quantity: { type: 'number' }, unit: { type: 'string', enum: ['L', 'ml', 'pack'] }, rate: { type: 'number' }, schedule: { type: 'string', enum: ['daily', 'alternate'] } }, required: ['customerId', 'startDate', 'endDate', 'item', 'quantity', 'unit', 'rate'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute(input) { if (!customerById(input.customerId)) throw new Error('Customer not found'); const matchingDates = getBulkDates(input.startDate, input.endDate, input.schedule || 'daily'); const dates = matchingDates.filter(date => !Core.activeSupplyPause(state, input.customerId, date)); const amount = calculateAmount(input.item, input.quantity, input.unit, input.rate); dates.forEach(date => state.entries.push({ id: uid('entry'), customerId: input.customerId, date, item: input.item, quantity: input.quantity, unit: input.unit, rate: input.rate, amount, notes: '', createdAt: Date.now() })); saveState(); renderAll(); return { entriesAdded: dates.length, skippedNoMilkDates: matchingDates.length - dates.length, totalAmount: dates.length * amount }; } });
+    register({ name: 'create_customer', title: 'Create customer', description: 'Add a customer to the Aadya Farms ledger and assign a delivery route.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, phone: { type: 'string' }, address: { type: 'string' }, routeId: { type: 'string', description: 'Delivery route ID' } }, required: ['name'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute(input) { const customer = { id: uid('cust'), name: String(input.name).trim(), phone: String(input.phone || '').replace(/[^0-9+]/g, ''), address: String(input.address || ''), routeId: routeIds().includes(input.routeId) ? input.routeId : 'route1', defaultQty: 1, defaultUnit: 'L', createdAt: todayISO() }; state.customers.push(customer); saveState(); renderAll(); return { id: customer.id, name: customer.name, routeId: customer.routeId }; } });
+    register({ name: 'add_delivery_range', title: 'Add delivery range', description: 'Add daily or alternate-day product deliveries for one customer and date range, skipping saved no-milk dates.', inputSchema: { type: 'object', properties: { customerId: { type: 'string' }, startDate: { type: 'string' }, endDate: { type: 'string' }, item: { type: 'string', enum: ['Milk', 'Curd', 'Paneer', 'Ghee', 'Other'] }, quantity: { type: 'number' }, unit: { type: 'string', enum: ['L', 'ml', 'pack', 'kg', 'g'] }, rate: { type: 'number' }, schedule: { type: 'string', enum: ['daily', 'alternate'] } }, required: ['customerId', 'startDate', 'endDate', 'item', 'quantity', 'unit', 'rate'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute(input) { if (!customerById(input.customerId)) throw new Error('Customer not found'); const matchingDates = getBulkDates(input.startDate, input.endDate, input.schedule || 'daily'); const dates = matchingDates.filter(date => !Core.activeSupplyPause(state, input.customerId, date)); const amount = calculateAmount(input.item, input.quantity, input.unit, input.rate); dates.forEach(date => state.entries.push({ id: uid('entry'), customerId: input.customerId, date, item: input.item, quantity: input.quantity, unit: input.unit, rate: input.rate, amount, notes: '', createdAt: Date.now() })); saveState(); renderAll(); return { entriesAdded: dates.length, skippedNoMilkDates: matchingDates.length - dates.length, totalAmount: dates.length * amount }; } });
     register({ name: 'add_supply_pause', title: 'Add no-milk dates', description: 'Stop milk delivery for a customer over an inclusive date range.', inputSchema: { type: 'object', properties: { customerId: { type: 'string' }, startDate: { type: 'string' }, endDate: { type: 'string' }, notes: { type: 'string' } }, required: ['customerId', 'startDate', 'endDate'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute(input) { const pause = Core.addSupplyPause(state, input, uid('pause')); saveState(); renderAll(); return pause; } });
     register({ name: 'mark_bottle_returned', title: 'Mark bottle returned', description: 'Clear one pending bottle return using its milk delivery entry ID.', inputSchema: { type: 'object', properties: { entryId: { type: 'string' } }, required: ['entryId'], additionalProperties: false }, annotations: { readOnlyHint: false, untrustedContentHint: false }, execute(input) { if (!Core.markBottleReturned(state, input.entryId, todayISO())) throw new Error('Pending bottle not found'); saveState(); renderAll(); return { entryId: input.entryId, returned: true }; } });
     register({ name: 'get_invoice_summary', title: 'Get invoice summary', description: 'Read the monthly invoice totals for a customer.', inputSchema: { type: 'object', properties: { customerId: { type: 'string' }, month: { type: 'string' } }, required: ['customerId', 'month'], additionalProperties: false }, annotations: { readOnlyHint: true, untrustedContentHint: false }, execute(input) { const model = invoiceModel(input.customerId, input.month); if (!model) throw new Error('Customer not found'); return { invoiceNumber: model.invoiceNumber, customer: model.customer.name, month: model.month, charges: model.charges, payments: model.payments, amountDue: model.due, milkLitres: model.milkLitres }; } });

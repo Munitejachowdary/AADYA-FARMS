@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=5">
   <link rel="apple-touch-icon" href="assets/aadya-logo.png?v=5">
-  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=14">
   <link rel="stylesheet" href="bills.css?v=5">
 </head>
 <body data-role="loading">
@@ -34,6 +34,7 @@
       <button class="nav-item" type="button" data-view="customers"><span>♙</span>Customers</button>
       <button class="nav-item" type="button" data-view="farmers"><span>♜</span>Farmers</button>
       <button class="nav-item" type="button" data-view="ledger"><span>＋</span>Add milk</button>
+      <button class="nav-item" type="button" data-view="ride"><span>➜</span>Ride</button>
       <button class="nav-item" type="button" data-view="invoices"><span>▤</span>Invoices</button>
       <button class="nav-item" type="button" data-view="settings" data-admin-only><span>⚙</span>Settings</button>
     </nav>
@@ -155,8 +156,20 @@
         </div>
       </section>
 
+      <section class="view" id="view-ride" data-page="ride">
+        <div class="page-head"><div><p class="eyebrow">DELIVERIES</p><h2>Delivery ride</h2></div></div>
+        <section class="panel" style="max-width:620px;margin:auto">
+          <form id="rideStart" class="form-grid">
+            <label>Route<select name="route" data-route-select required></select></label>
+            <label>Date<input type="date" name="date" required></label>
+            <button class="btn primary span-2">Start ride</button>
+          </form>
+          <div id="rideStop" aria-live="polite"></div>
+        </section>
+      </section>
+
       <section class="view" id="view-ledger" data-page="ledger">
-        <div class="page-head"><div><p class="eyebrow">DELIVERIES</p><h2>Milk and curd ledger</h2><p class="muted">Tick customers for today's delivery, or use a date range for a week or ten days.</p></div></div>
+        <div class="page-head"><div><p class="eyebrow">DELIVERIES</p><h2>Delivery ledger</h2><p class="muted">Tick customers for today's delivery, or use a date range for a week or ten days.</p></div></div>
         <div class="two-column ledger-layout">
           <section class="panel sticky-panel">
             <div class="segmented" role="tablist"><button class="active" type="button" data-entry-mode="daily">Daily list</button><button type="button" data-entry-mode="range">Date range</button><button type="button" data-entry-mode="csv">CSV</button><button type="button" data-entry-mode="payment">Payment</button></div>
@@ -174,10 +187,10 @@
               <form id="bulkForm" class="form-grid">
                 <label class="span-2">Customer<select name="customerId" required data-customer-select></select></label>
                 <label>From<input name="startDate" type="date" required></label><label>To<input name="endDate" type="date" required></label>
-                <label>Item<select name="item"><option>Milk</option><option>Curd</option><option>Other</option></select></label>
+                <label>Item<select name="item"><option>Milk</option><option>Curd</option><option>Paneer</option><option>Ghee</option><option>Other</option></select></label>
                 <label>Schedule<select name="schedule"><option value="daily">Every day</option><option value="alternate">Alternate days</option><option value="specific">Chosen day numbers</option></select></label>
                 <label>Quantity<input name="quantity" type="number" min="0" step="0.05" value="1" required></label>
-                <label>Unit<select name="unit"><option value="L">litres</option><option value="ml">ml</option><option value="pack">pack/item</option></select></label>
+                <label>Unit<select name="unit"><option value="L">litres</option><option value="ml">ml</option><option value="pack">pack/item</option><option>kg</option><option>g</option></select></label>
                 <label>Rate (₹)<input name="rate" type="number" min="0" step="0.01" value="80" required></label>
                 <label>Chosen days<input name="specificDays" inputmode="numeric" placeholder="1, 3, 7"></label>
                 <label class="span-2">Note<input name="notes" placeholder="Optional"></label><div class="span-2 calculated-preview" id="bulkPreview">Choose a date range to see the total.</div>
@@ -262,6 +275,23 @@
 
       <section class="view" id="view-settings" data-page="settings" data-admin-only>
         <div class="page-head"><div><p class="eyebrow">SETTINGS</p><h2>Business and backup</h2><p class="muted">Records are saved online for approved logins, with a local copy on this device.</p></div></div>
+        <section class="panel" id="ownerPanel" hidden>
+          <div class="panel-head"><h3>Users and delivery routes</h3></div>
+          <div class="two-column">
+            <form class="form-grid" data-create="user">
+              <label>Email<input type="email" name="email" required maxlength="254"></label>
+              <label>Role<select name="role"><option value="operator">Operator</option><option value="admin">Admin</option></select></label>
+              <button class="btn primary span-2">Add user</button>
+              <div class="span-2 muted" id="userList" style="overflow-wrap:anywhere"></div>
+            </form>
+            <form class="form-grid" data-create="route">
+              <label>Route name<input name="name" required maxlength="80"></label>
+              <label>Delivery partner<input name="partner" maxlength="80"></label>
+              <button class="btn primary span-2">Add route</button>
+              <div class="span-2 muted" id="routeList"></div>
+            </form>
+          </div>
+        </section>
         <div class="two-column">
           <section class="panel">
             <div class="panel-head"><div><p class="eyebrow">BUSINESS & ROUTES</p><h3>Aadya Farms details</h3></div></div>
@@ -293,8 +323,8 @@
   <div id="toast" class="toast no-print" role="status" aria-live="polite"></div>
   <dialog id="confirmDialog"><form method="dialog"><h3 id="dialogTitle">Confirm</h3><p id="dialogText"></p><div class="dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn danger-btn" id="dialogConfirm" value="confirm">Continue</button></div></form></dialog>
   <dialog id="shareHelpDialog"><form method="dialog"><h3>Share the bill image from your phone</h3><p>This browser cannot attach the bill image to its sharing screen, so the image was downloaded instead. Open WhatsApp and attach the downloaded PNG image to the customer.</p><div class="dialog-actions"><button class="btn whatsapp" value="ok">OK</button></div></form></dialog>
-  <script src="assets/pdf-lib.min.js"></script><script src="assets/fontkit.umd.min.js"></script><script src="assets/pdf-fonts.js"></script><script src="ledger-core.js?v=15"></script><script src="app.js?v=15"></script>
-  <link rel="stylesheet" href="mobile-navigation.css?v=13">
-  <script src="mobile-navigation.js?v=13"></script>
+  <script src="assets/pdf-lib.min.js"></script><script src="assets/fontkit.umd.min.js"></script><script src="assets/pdf-fonts.js"></script><script src="ledger-core.js?v=14"></script><script src="app.js?v=14"></script>
+  <link rel="stylesheet" href="mobile-navigation.css?v=14">
+  <script src="mobile-navigation.js?v=14"></script>
 </body>
 </html>

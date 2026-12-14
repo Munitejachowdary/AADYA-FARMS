@@ -1,9 +1,11 @@
+export const OWNER = "aadyafarms08a@gmail.com";
 export const USER_ROLES = Object.freeze({
+  [OWNER]: "admin",
   "aadyafarms08@gmail.com": "admin",
   "muniteja@mcsquared.ai": "admin",
   "munitejachowdary@gmail.com": "admin",
   "s.kachavarapu@gmail.com": "admin",
-  // Add future approved accounts here with the "operator" role.
+  "durusandeeps@gmail.com": "operator",
 });
 
 const OPERATOR_MUTABLE_KEYS = new Set([
@@ -25,9 +27,9 @@ const INDIVIDUALLY_DELETABLE_RECORDS = [
   "farmerPayments",
 ];
 
-export function getRoleForEmail(email) {
+export function getRoleForEmail(email, users = []) {
   const key = String(email || "").trim().toLowerCase();
-  return normalizeRole(Object.hasOwn(USER_ROLES, key) ? USER_ROLES[key] : null);
+  return normalizeRole(Object.hasOwn(USER_ROLES, key) ? USER_ROLES[key] : users.find(user => user.email === key)?.role);
 }
 
 export function normalizeRole(role) {

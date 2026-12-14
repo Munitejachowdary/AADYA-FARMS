@@ -21,10 +21,10 @@ export const dashboardPanel = `
     <form id="quickBulkForm" class="form-grid compact">
       <label class="span-2">Customer<select name="customerId" required data-customer-select></select></label>
       <label>From<input name="startDate" type="date" required></label><label>To<input name="endDate" type="date" required></label>
-      <label>Item<select name="item"><option>Milk</option><option>Curd</option><option>Other</option></select></label>
+      <label>Item<select name="item"><option>Milk</option><option>Curd</option><option>Paneer</option><option>Ghee</option><option>Other</option></select></label>
       <label>Schedule<select name="schedule"><option value="daily">Every day</option><option value="alternate">Alternate days</option><option value="specific">Chosen day numbers</option></select></label>
       <label>Quantity<input name="quantity" type="number" min="0" step="0.05" value="1" required></label>
-      <label>Unit<select name="unit"><option value="L">litres</option><option value="ml">ml</option><option value="pack">pack/item</option></select></label>
+      <label>Unit<select name="unit"><option value="L">litres</option><option value="ml">ml</option><option value="pack">pack/item</option><option>kg</option><option>g</option></select></label>
       <label>Rate (₹)<input name="rate" type="number" min="0" step="0.01" value="80" required></label>
       <label>Chosen days<input name="specificDays" inputmode="numeric" placeholder="1, 3, 7, 10"></label>
       <label class="span-2">Note<input name="notes" placeholder="Morning milk, curd cup, etc."></label>

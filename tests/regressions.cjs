@@ -288,3 +288,43 @@ test('operator saves allow one incorrect record deletion but block bulk deletion
   settingsChange.settings.defaultMilkRate = 90;
   assert.match(operatorMutationError(before, settingsChange), /only an admin/i);
 });
+
+test('owner and existing admins are distinct and directory roles extend built-in access', async () => {
+  const { OWNER, getRoleForEmail } = await import('../app/api/state/access.js');
+  assert.equal(OWNER, 'aadyafarms08a@gmail.com');
+  assert.equal(getRoleForEmail(OWNER), 'admin');
+  const users = [{ email: 'new@example.com', role: 'operator' }, { email: 'admin@example.com', role: 'admin' }];
+  assert.equal(getRoleForEmail(' NEW@example.com ', users), 'operator');
+  assert.equal(getRoleForEmail('admin@example.com', users), 'admin');
+  assert.equal(getRoleForEmail('constructor', users), null);
+});
+
+test('ride tracks daily milk on custom routes and skips paused customers', () => {
+  const data = fixture();
+  const date = '2026-09-02';
+  for (const id of ['a', 'b']) core.saveCustomer(data, { name: id, routeId: 'east' }, id);
+  core.addSupplyPause(data, { customerId: 'b', startDate: date, endDate: date }, 'pause');
+  assert.deepEqual(core.rideStops(data, 'east', date).map(stop => stop.customer.id), ['a']);
+  assert.equal(core.rideStops(data, 'east', date)[0].done, false);
+  core.addDailyEntries(data, { date, rows: [{ customerId: 'a', selected: true, quantity: 1, rate: 80 }] });
+  assert.equal(core.rideStops(data, 'east', date)[0].done, true);
+  assert.equal(core.rideStops(data, 'east', '2026-09-03').length, 2);
+  assert.equal(core.rideStops(data, 'route1', date).length, 0);
+});
+
+test('ride saves adjusted milk and multiple products, including stops with zero milk', () => {
+  const data = fixture();
+  const date = '2026-09-03';
+  const row = { customerId: 'a', selected: true, quantity: 750, unit: 'ml', rate: 80, extras: [
+    { item: 'Curd', quantity: 2, unit: 'pack', rate: 35 },
+    { item: 'Paneer', quantity: 0.25, unit: 'kg', rate: 400 },
+    { item: 'Ghee', quantity: 0.5, unit: 'L', rate: 900 }
+  ] };
+  const entries = core.addDailyEntries(data, { date, rideDelivery: true, rows: [row] }, i => 'ride' + i);
+  assert.deepEqual(entries.map(entry => entry.amount), [60, 70, 100, 450]);
+  assert.equal(core.rideStops(data, 'route1', date)[0].done, true);
+  const products = core.addDailyEntries(data, { date, rideDelivery: true,
+    rows: [{ ...row, customerId: 'b', quantity: 0 }] }, i => 'products' + i);
+  assert.deepEqual(products.map(entry => entry.item), ['Curd', 'Paneer', 'Ghee']);
+  assert.equal(core.rideStops(data, 'route2', date)[0].done, true);
+});
