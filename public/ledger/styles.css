@@ -53,3 +53,11 @@
 .reminder-panel{margin:0 0 18px}.reminder-message-label{display:flex;flex-direction:column;gap:7px;color:#52656e;font-size:.78rem;font-weight:750}.reminder-message-label textarea{width:100%;min-height:84px;border:1px solid #cdd8dc;border-radius:9px;background:#fff;padding:10px 11px;color:var(--ink);resize:vertical}.reminder-message-label textarea:focus{outline:3px solid rgba(8,127,115,.13);border-color:var(--teal)}.reminder-customer-chips{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.reminder-customer-chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;background:var(--soft);padding:6px 9px;color:var(--ink);font-size:.74rem}.reminder-customer-chip b{color:var(--wine)}.reminder-actions{margin:12px 0 8px}
 .payment-month-edit{display:flex;align-items:center;gap:7px;min-width:210px}.payment-month-edit input{min-height:38px;border:1px solid #cdd8dc;border-radius:8px;background:#fff;padding:7px;color:var(--ink)}.payment-month-edit .btn{min-height:38px;padding:7px 10px}
 #rideStart[hidden],#ownerPanel[hidden]{display:none!important}
+#stopEditor{margin-bottom:18px}
+#stopRows{max-height:52vh;overflow:auto;margin:12px 0}
+.stop-line{display:grid;grid-template-columns:4.5rem minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid #dce4e7;overflow-wrap:anywhere}
+.stop-line input,.stop-line button{min-height:44px;border:1px solid #cdd8dc;border-radius:8px;background:white;color:var(--ink);text-align:center;font-weight:600}
+.stop-line input{width:100%}
+.stop-line button{width:44px;font-size:1.2rem;cursor:pointer}
+.stop-line button:disabled{opacity:.3;cursor:default}
+.stop-line small{display:block;color:var(--muted)}

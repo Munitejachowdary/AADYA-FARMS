@@ -265,16 +265,23 @@
     return data.farmers.map(farmer => farmerMonthSummary(data, farmer.id, month));
   }
 
+  function routeCustomers(data, route) {
+    const order = data.settings?.stopOrders?.[route];
+    const ranks = new Map((Array.isArray(order) ? order : []).map((id, index) => [id, index]));
+    // Stable sorting leaves new customers at the end in registration order.
+    return data.customers.filter(customer => (customer.routeId || 'route1') === route)
+      .sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
+  }
+
   function rideStops(data, route, date) {
     const delivered = new Set(data.entries.filter(entry => entry.date === date &&
       (entry.rideDelivery || String(entry.item).toLowerCase() === 'milk')).map(entry => entry.customerId));
-    return data.customers.filter(customer => (customer.routeId || 'route1') === route &&
-      !activeSupplyPause(data, customer.id, date))
-      .sort((a, b) => a.name.localeCompare(b.name))
+    return routeCustomers(data, route)
+      .filter(customer => !activeSupplyPause(data, customer.id, date))
       .map(customer => ({ customer, done: delivered.has(customer.id) }));
   }
 
-  const api = { rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
+  const api = { routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
     supplyPauseRecords, addSupplyPause, removeSupplyPause, activeSupplyPause, addDailyEntries, markBottleReturned,
     saveFarmer, addFarmerCollection, farmerCollectionRecords, removeFarmerCollection, addFarmerPayment, farmerPaymentRecords, removeFarmerPayment, farmerMonthSummary, farmerMonthSummaries };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -328,3 +328,26 @@ test('ride saves adjusted milk and multiple products, including stops with zero 
   assert.deepEqual(products.map(entry => entry.item), ['Curd', 'Paneer', 'Ghee']);
   assert.equal(core.rideStops(data, 'route2', date)[0].done, true);
 });
+
+test('delivery order is route-specific, skips pauses and appends new customers', () => {
+  const data = fixture();
+  data.customers.push({ id: 'z', name: 'Zara', routeId: 'route1' },
+    { id: 'c', name: 'Asha', routeId: 'route1' }, { id: 'x', name: 'Zed', routeId: 'east' });
+  const ids = route => core.routeCustomers(data, route).map(c => c.id);
+  assert.deepEqual(ids('route1'), ['a', 'z', 'c']);
+  data.settings = { stopOrders: { route1: ['z', 'removed', 'a'], east: ['x'] } };
+  assert.deepEqual(ids('route1'), ['z', 'a', 'c']);
+  assert.deepEqual(ids('route2'), ['b']);
+  assert.deepEqual(ids('east'), ['x']);
+  const date = '2026-09-02';
+  core.addSupplyPause(data, { customerId: 'z', startDate: date, endDate: date }, 'pause');
+  const ride = day => core.rideStops(data, 'route1', day).map(stop => stop.customer.id);
+  assert.deepEqual(ride(date), ['a', 'c']);
+  assert.deepEqual(ride('2026-09-03'), ['z', 'a', 'c']);
+});
+
+test('operators cannot change saved delivery order', async () => {
+  const { operatorMutationError } = await import('../app/api/state/access.js');
+  const data = { ...fixture(), settings: { stopOrders: { route1: ['a'] } } };
+  assert.ok(operatorMutationError(data, { ...data, settings: { stopOrders: {} } }));
+});

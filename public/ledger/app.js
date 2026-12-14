@@ -310,6 +310,57 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function orderedCustomers(route) {
+    if (route !== 'all') return Core.routeCustomers(state, route);
+    const ids = new Set([...routeIds(), ...state.customers.map(customerRouteId)]);
+    return [...ids].flatMap(id => Core.routeCustomers(state, id));
+  }
+
+  let stopDraft = null;
+  function renderStopOrder() {
+    if (!isAdmin()) return;
+    const route = $('#orderRoute').value;
+    const current = Core.routeCustomers(state, route);
+    const byId = new Map(current.map(customer => [customer.id, customer]));
+    const ids = stopDraft ? stopDraft.filter(id => byId.has(id)) : [];
+    const seen = new Set(ids);
+    for (const id of byId.keys()) if (!seen.has(id)) ids.push(id);
+    const dirty = ids.some((id, index) => id !== current[index].id);
+    stopDraft = dirty ? ids : null;
+    $('#orderRoute').disabled = dirty;
+    $('#saveStops').disabled = $('#resetStops').disabled = !dirty;
+    const rows = $('#stopRows');
+    rows.innerHTML = ids.map((id, i) => {
+      const customer = byId.get(id);
+      const label = escapeHtml(Core.customerLabel(customer));
+      return `<div class="stop-line">
+        <input type="number" min="1" max="${ids.length}" value="${i + 1}" aria-label="Position for ${label}">
+        <div><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.address || customer.phone || '')}</small></div>
+        <button type="button" data-step="-1" aria-label="Move ${label} up" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" data-step="1" aria-label="Move ${label} down" ${i === ids.length - 1 ? 'disabled' : ''}>↓</button>
+      </div>`;
+    }).join('') || '<p class="muted">No customers assigned to this route.</p>';
+    function move(line, target) {
+      const from = [...rows.children].indexOf(line);
+      if (!Number.isInteger(target) || target < 0 || target >= ids.length) {
+        line.querySelector('input').value = from + 1;
+        return toast('Enter a position from 1 to ' + ids.length + '.');
+      }
+      if (from === target) return;
+      stopDraft = [...ids];
+      stopDraft.splice(target, 0, ...stopDraft.splice(from, 1));
+      renderStopOrder();
+      rows.children[target].scrollIntoView({ block: 'nearest' });
+    }
+    rows.onclick = event => {
+      const button = event.target.closest('[data-step]');
+      if (!button) return;
+      const line = button.closest('.stop-line');
+      move(line, [...rows.children].indexOf(line) + Number(button.dataset.step));
+    };
+    rows.onchange = event => move(event.target.closest('.stop-line'), event.target.valueAsNumber - 1);
+  }
+
   function renderRouteSelects() {
     $('#routeList').innerHTML = routeIds().map(id => `<p>${escapeHtml(routeLabel(id))}</p>`).join('');
     $$('[data-route-select]').forEach(select => {
@@ -489,9 +540,7 @@
     const query = ($('#dailyCustomerSearch')?.value || '').trim().toLowerCase();
     const routeFilter = $('#dailyRouteFilter')?.value || 'all';
     const date = $('#dailyEntryDate')?.value || todayISO();
-    const customers = state.customers
-      .filter(customer => (routeFilter === 'all' || customerRouteId(customer) === routeFilter) && Core.matchesCustomer(customer, query))
-      .sort((a, b) => customerRouteId(a).localeCompare(customerRouteId(b)) || a.name.localeCompare(b.name));
+    const customers = orderedCustomers(routeFilter).filter(customer => Core.matchesCustomer(customer, query));
     const selectedRoute = routeFilter === 'all' ? null : routeDetails(routeFilter);
     $('#dailyRoutePartner').textContent = selectedRoute ? (selectedRoute.partner ? `Delivery partner: ${selectedRoute.partner}` : `${selectedRoute.name} · Add the delivery partner name in Settings.`) : 'Showing all routes. Choose one route to prepare a partner’s delivery list.';
     list.innerHTML = customers.length ? customers.map(customer => {
@@ -583,7 +632,7 @@
 
   function renderCustomers(filter = '', routeFilter = $('#customerRouteFilter')?.value || 'all') {
     const query = filter.trim().toLowerCase();
-    const customers = state.customers.filter(customer => (routeFilter === 'all' || customerRouteId(customer) === routeFilter) && Core.matchesCustomer(customer, query));
+    const customers = orderedCustomers(routeFilter).filter(customer => Core.matchesCustomer(customer, query));
     $('#customerCountHeading').textContent = customers.length === state.customers.length ? `${state.customers.length} ${state.customers.length === 1 ? 'customer' : 'customers'}` : `${customers.length} of ${state.customers.length} customers`;
     $('#customerList').innerHTML = customers.length ? customers.map(customer => {
       const totals = totalsFor(customer.id, currentMonth());
@@ -1003,6 +1052,7 @@
 
   function renderAll() {
     renderRouteSelects();
+    renderStopOrder();
     renderRide();
     renderCustomerSelects();
     renderFarmerSelects();
@@ -1600,6 +1650,20 @@
       if (billMonth.dataset.userSet !== 'true') billMonth.value = previousMonthForDate(event.target.value);
     });
     $$('[data-create]').forEach(form => form.addEventListener('submit', createDirectoryItem));
+    $('#orderRoute').onchange = renderStopOrder;
+    $('#resetStops').onclick = () => { stopDraft = null; renderStopOrder(); };
+    $('#saveStops').onclick = () => {
+      if (!requireAdmin() || !stopDraft) return;
+      const route = $('#orderRoute').value;
+      state.settings.stopOrders = { ...state.settings.stopOrders, [route]: stopDraft };
+      stopDraft = null;
+      saveState();
+      renderStopOrder();
+      renderDailyCustomers();
+      renderCustomers($('#customerSearch').value);
+      renderRide();
+      toast('Delivery order saved for ' + routeDetails(route).name);
+    };
     $('#rideStart').elements.date.value = todayISO();
     $('#rideStart').onsubmit = event => {
       event.preventDefault();
