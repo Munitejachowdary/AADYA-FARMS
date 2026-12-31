@@ -52,6 +52,10 @@ link is created. Password changes end existing direct sessions. No invitation
 emails are sent automatically. Staff with a setup link can use direct login
 without a Cloudflare Access account.
 
+Ten wrong passwords in 15 minutes block that account's password sign-in for the
+rest of the 15 minutes. A phone that has signed in before has its own count, so
+nobody can lock the real user out by guessing.
+
 Direct login uses the shared D1 database. The browser session lasts up to 12
 hours, or 30 days with **Remember me**. Sign out on shared devices. Direct login
 requires a connection to open the ledger. Keep the tab open until saves complete.

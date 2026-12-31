@@ -1,13 +1,13 @@
 // Runs the real API routes against a real local D1 database, and the real browser
 // script as separate devices. Import this before anything from app/ or server/.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 import { OWNER, db, root, signIn } from './mocks.mjs';
 
 export { ADMIN, OPERATOR, OWNER, close, db, env } from './mocks.mjs';
 
-const migrations = ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup', '0003_ledger_tables']
-  .map(name => readFileSync(new URL(`drizzle/${name}.sql`, root), 'utf8').split('--> statement-breakpoint')).flat();
+const migrations = readdirSync(new URL('drizzle/', root)).filter(name => name.endsWith('.sql')).sort()
+  .map(name => readFileSync(new URL(`drizzle/${name}`, root), 'utf8').split('--> statement-breakpoint')).flat();
 await db.batch(migrations.flatMap(part => /CREATE TRIGGER/.test(part) ? [part.trim()] : part.split(/;\s*(?:\n|$)/).map(sql => sql.trim()))
   .filter(Boolean).map(sql => db.prepare(sql)));
 const TABLES = ['farms', 'customers', 'deliveries', 'payments', 'supply_pauses', 'farmers', 'farmer_collections', 'farmer_payments',

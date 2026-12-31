@@ -24,7 +24,13 @@ Do step 1 and use it for a few days before step 2.
 ### Step 1. Safe saving
 
 1. Download a backup from **Settings**.
-2. Run the release commands above. No database change is needed.
+2. Add the small table that limits password guessing. Sign-in on the direct Worker stops working without it, so do this before deploying.
+
+   ```bash
+   pnpm exec wrangler d1 execute aadya-farms-ledger --remote --config wrangler.login.jsonc --file drizzle/0004_login_attempts.sql
+   ```
+
+   Then run the release commands above.
 3. Ask everyone to reload the app. A page left open from before cannot save. It shows a message asking for a reload, and the entry made on it must be typed again.
 
 ### Step 2. Move the ledger to tables

@@ -3,6 +3,7 @@ import { and, eq, gt } from "drizzle-orm";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { getDb } from "../../../db";
 import { loginSessions, passwords, setupLinks } from "../../../db/schema";
+import { clearAttempts, countAttempt, rememberDevice } from "../../../server/auth/attempts";
 import { currentUser, directoryUser } from "../../../server/auth/directory";
 import { cookie, cookieValue, digest, direct, issue, randomKey, revoke, sessionName } from "../../../server/auth/session";
 
@@ -117,10 +118,13 @@ export async function POST(request: Request) {
     if (!direct()) return reply({}, 403);
     if (action === "set-password" && typeof password === "string") return await setPassword(String(input.token), password);
     let address: string | null = null;
+    let attempt: string | null = null;
     if (action === "google" && typeof input.credential === "string") {
       address = await googleEmail(request, input.credential);
     } else if (action === "login" && typeof password === "string" && password.length <= 128 && email.length <= 254) {
       stage = "D1";
+      attempt = await countAttempt(request.headers, email);
+      if (!attempt) return reply({ error: "Too many wrong passwords. Wait 15 minutes, or reset your password with a new setup link." }, 429);
       const [stored] = await getDb().select().from(passwords).where(eq(passwords.email, email)).limit(1);
       stage = "derivation";
       const { bits, pepper } = await passwordProof(password, stored?.salt ?? randomKey());
@@ -132,6 +136,10 @@ export async function POST(request: Request) {
     await revoke(request.headers);
     const response = reply({ ok: true });
     response.headers.append("Set-Cookie", await issue(address, input.remember === true));
+    if (attempt) {
+      await clearAttempts(attempt);
+      response.headers.append("Set-Cookie", await rememberDevice(address));
+    }
     if (action === "google") response.headers.append("Set-Cookie", cookie(nonceName, "", 0));
     return response;
   } catch (error) {

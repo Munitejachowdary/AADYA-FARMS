@@ -26,6 +26,13 @@ export const passwords = sqliteTable("login_passwords", {
   verifier: text("verifier").notNull(),
 });
 
+// Wrong passwords in the current 15 minutes, per account or per known device.
+export const loginAttempts = sqliteTable("login_attempts", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  expires: integer("expires").notNull(),
+});
+
 export const setupLinks = sqliteTable("login_setup", {
   email: text("email").primaryKey(),
   digest: text("digest").notNull().unique(),

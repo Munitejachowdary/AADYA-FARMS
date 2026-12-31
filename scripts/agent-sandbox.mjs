@@ -1,7 +1,7 @@
 // Local-only fixture for the curl walkthrough. Uses a fresh, disposable D1 directory.
 import { createHash, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { USER_ROLES, OWNER } from '../server/auth/access.js';
@@ -19,8 +19,8 @@ const data = {
   settings: { defaultMilkRate: 80 }, entries: [], payments: [], supplyPauses: [], invoiceNumbers: {},
   farmers: [], farmerCollections: [], farmerPayments: [],
 };
-const schema = ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup', '0003_ledger_tables']
-  .map(name => readFileSync('drizzle/' + name + '.sql', 'utf8')).join('\n');
+const schema = readdirSync('drizzle').filter(name => name.endsWith('.sql')).sort()
+  .map(name => readFileSync('drizzle/' + name, 'utf8')).join('\n');
 const file = join(root, 'local.sql');
 if (USER_ROLES[OWNER] !== 'admin') throw new Error('Check local owner configuration.');
 writeFileSync(file, [

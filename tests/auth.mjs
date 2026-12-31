@@ -6,7 +6,7 @@ import test from 'node:test';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
 const sqlite = new DatabaseSync(':memory:');
-for (const name of ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup']) {
+for (const name of ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup', '0004_login_attempts']) {
   sqlite.exec(readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8'));
 }
 const execute = async (sql, args, method) => {
@@ -71,7 +71,7 @@ test('verified setup, single-use links, owner invitations, login, session expiry
   const driverToken = await getToken(await post(invite, session));
   assert.equal((await currentUser()).role, 'admin');
   assert.equal((await post({ ...setup, token: driverToken })).status, 200);
-  const temporary = (await post({ ...login, email: driver, remember: false })).headers.get('set-cookie');
+  const [temporary] = (await post({ ...login, email: driver, remember: false })).headers.getSetCookie();
   assert.doesNotMatch(temporary, /Max-Age/);
   const operator = temporary.split(';')[0];
   assert.equal((await post(invite, operator)).status, 403);
@@ -84,4 +84,21 @@ test('verified setup, single-use links, owner invitations, login, session expiry
   const expired = (await post(login)).headers.get('set-cookie').split(';')[0];
   sqlite.exec('UPDATE login_sessions SET expires=0');
   assert.equal((await post(invite, expired)).status, 403);
+
+  // Password guessing stops after ten tries, right password included, without
+  // locking out a phone that has signed in before.
+  const known = (await post(login)).headers.getSetCookie().find(value => value.startsWith('__Host-aadya-device=')).split(';')[0];
+  const guess = { ...login, password: 'wrong' };
+  assert.deepEqual((await Promise.all(Array.from({ length: 12 }, () => post(guess)))).map(r => r.status).sort(), [...Array(10).fill(401), 429, 429]);
+  assert.equal((await post(login)).status, 429);
+  assert.equal((await post({ ...login, email: driver })).status, 401, 'other accounts are not affected');
+  assert.equal((await post(login, known)).status, 200);
+  const counters = () => sqlite.prepare('SELECT count(*) AS n FROM login_attempts').get().n;
+  const before = counters();
+  assert.equal((await post({ ...login, email: driver }, known)).status, 401);
+  assert.equal(counters(), before, 'a phone is known only for its own account');
+  for (let i = 0; i < 10; i++) assert.equal((await post(guess, known)).status, 401);
+  assert.equal((await post(login, known)).status, 429, 'a known phone has the same limit');
+  sqlite.exec('UPDATE login_attempts SET expires=0');
+  assert.equal((await post(login)).status, 200);
 });
