@@ -5,6 +5,7 @@ import { getDb } from "../../../db";
 import { loginSessions, passwords, setupLinks } from "../../../db/schema";
 import { clearAttempts, countAttempt, rememberDevice } from "../../../server/auth/attempts";
 import { currentUser, directoryUser } from "../../../server/auth/directory";
+import { readJson } from "../../../server/request";
 import { cookie, cookieValue, digest, direct, issue, randomKey, revoke, sessionName } from "../../../server/auth/session";
 
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
@@ -95,7 +96,8 @@ export async function POST(request: Request) {
   }
   let stage = "request";
   try {
-    const input = await request.json() as Record<string, unknown>;
+    const input = await readJson(request, 20_000);
+    if (!input) return reply({ error: "Check the details and try again." }, 400);
     const { action, password } = input;
     if (action === "logout" && direct()) {
       await revoke(request.headers);

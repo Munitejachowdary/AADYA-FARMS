@@ -45,6 +45,11 @@ test('verified setup, single-use links, owner invitations, login, session expiry
   const getToken = async response => new URL((await response.json()).url).hash.slice('#setup='.length);
   assert.equal((await GET()).status, 200);
   assert.equal((await post({ action: 'setup' })).status, 403);
+  // A huge body is dropped while it is still arriving, even without a size header.
+  let sent = 0;
+  const endless = new ReadableStream({ pull(controller) { sent += 65536; controller.enqueue(new Uint8Array(65536)); } });
+  assert.equal((await POST(new Request(origin + '/api/auth', { method: 'POST', duplex: 'half', body: endless, headers: { origin, 'content-type': 'application/json' } }))).status, 400);
+  assert.ok(sent < 1e6);
   // Typed-in identity headers count only on the hosting platform that sets them.
   for (const mode of [undefined, '', 'Sites', 'password']) {
     env.AUTH_MODE = mode;

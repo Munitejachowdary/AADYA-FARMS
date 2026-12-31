@@ -30,6 +30,7 @@ Each device sends only the records it added, edited or deleted. The server appli
 | `server/ledger/` | Saving and reading records, checking them, and the move to tables |
 | `server/dashboard/` | Admin dashboard figures |
 | `server/agent/` | WhatsApp and call assistant |
+| `server/request.ts` | Reads request bodies with a size limit |
 | `public/ledger/` | The app people use: `index.html`, `app.js` (screens), `ledger-core.js` (billing rules), `ledger-sync.js` (sending and merging changes) |
 | `public/login.*` | Sign-in page |
 | `db/`, `drizzle/` | Database tables and the numbered migrations that create them |

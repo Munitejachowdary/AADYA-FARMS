@@ -8,6 +8,7 @@ import type { Channel, Input, Ledger, Log } from "./brain";
 import { authorizeWebhook, equalSecret, object, webhookEvents } from "./webhooks";
 import { detectIntent, parseDateFromText, phoneNumber } from "./lib";
 import { notify } from "./notify";
+import { readText } from "../request";
 import { ledgerStore } from "../ledger/store";
 import type { Ledger as StoredLedger } from "../ledger/types";
 
@@ -75,9 +76,8 @@ export async function handleAgent(channel: Channel, request: Request) {
     const webhook = channel === "whatsapp" || channel === "call";
     const staff = webhook ? null : await currentUser();
     if (!webhook && (!staff || (request.headers.has("origin") && request.headers.get("origin") !== new URL(request.url).origin))) return denied();
-    if (Number(request.headers.get("content-length")) > 65536) return json({ error: "Message too large." }, 400);
-    const raw = await request.text();
-    if (raw.length > 65536) return json({ error: "Message too large." }, 400);
+    const raw = await readText(request, 65536);
+    if (raw === null) return json({ error: "Message too large." }, 400);
     if (webhook && !await authorizeWebhook(channel, request, raw)) return denied();
     let payload: Input;
     try {

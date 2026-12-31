@@ -4,6 +4,7 @@ import { istDate } from "../../../server/agent/lib";
 import { checkerFor, parseChanges, parseLedger } from "../../../server/ledger/rules";
 import { ledgerStore } from "../../../server/ledger/store";
 import { LedgerBusy, LedgerFull } from "../../../server/ledger/types";
+import { readJson, readText } from "../../../server/request";
 import type { LedgerStore, Saved } from "../../../server/ledger/types";
 
 function foreignOrigin(request: Request) {
@@ -15,7 +16,7 @@ export async function PATCH(request: Request) {
   if (foreignOrigin(request)) return Response.json({ error: "Invalid origin." }, { status: 403 });
   const user = await currentUser();
   if (!user?.info.owner) return Response.json({ error: "Only the owner can change users or routes." }, { status: 403 });
-  const { status, error, routes } = await changeDirectory(user, await request.json().catch(() => null) as Record<string, unknown> | null);
+  const { status, error, routes } = await changeDirectory(user, await readJson(request, 20_000));
   return Response.json(error ? { error } : { ok: true, routes }, { status });
 }
 
@@ -56,8 +57,8 @@ export async function POST(request: Request) {
   if (foreignOrigin(request)) return json({ error: "Invalid origin." }, 403);
   const user = await currentUser();
   if (!user) return json({ error: "Sign in with an allowed account." }, 401);
-  const raw = Number(request.headers.get("content-length")) > MAX_REQUEST ? "" : await request.text();
-  if (!raw || raw.length > MAX_REQUEST) return json({ error: "This save is too large." }, 413);
+  const raw = await readText(request, MAX_REQUEST);
+  if (!raw) return json({ error: "This save is too large." }, 413);
   let input: Record<string, unknown> | null = null;
   try { input = JSON.parse(raw); } catch { /* Reported below. */ }
   try {

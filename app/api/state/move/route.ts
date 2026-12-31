@@ -1,4 +1,5 @@
 import { currentUser } from "../../../../server/auth/directory";
+import { readJson } from "../../../../server/request";
 import { moveToTables } from "../../../../server/ledger/move";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -9,7 +10,7 @@ export async function POST(request: Request) {
   const user = await currentUser();
   if (!user?.info.owner) return Response.json({ error: "Only the owner can move the ledger." }, { status: 403, headers });
   try {
-    const input = await request.json().catch(() => null) as { run?: unknown } | null;
+    const input = await readJson(request, 1000);
     return Response.json(await moveToTables(input?.run === true, user.email), { headers });
   } catch (error) {
     console.error("Ledger move failed", error);
