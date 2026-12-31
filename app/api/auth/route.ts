@@ -6,7 +6,7 @@ import { loginSessions, passwords, setupLinks } from "../../../db/schema";
 import { clearAttempts, countAttempt, rememberDevice } from "../../../server/auth/attempts";
 import { currentUser, directoryUser } from "../../../server/auth/directory";
 import { readJson } from "../../../server/request";
-import { cookie, cookieValue, digest, direct, issue, randomKey, revoke, sessionName } from "../../../server/auth/session";
+import { cookie, cookieValue, digest, direct, issue, randomKey, revoke, sessionEmail, sessionName } from "../../../server/auth/session";
 
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
 const reply = (body: object, status = 200) => Response.json(body, { status, headers });
@@ -99,7 +99,9 @@ export async function POST(request: Request) {
     const input = await readJson(request, 20_000);
     if (!input) return reply({ error: "Check the details and try again." }, 400);
     const { action, password } = input;
-    if (action === "logout" && direct()) {
+    if ((action === "logout" || action === "logout-everywhere") && direct()) {
+      const email = action === "logout-everywhere" && await sessionEmail(request.headers);
+      if (email) await getDb().delete(loginSessions).where(eq(loginSessions.email, email));
       await revoke(request.headers);
       const response = reply({ ok: true });
       response.headers.append("Set-Cookie", cookie(sessionName, "", 0));

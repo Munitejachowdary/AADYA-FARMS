@@ -39,6 +39,7 @@
       <button class="nav-item office-only" type="button" data-view="invoices"><span>▤</span>Invoices</button>
       <button class="nav-item" type="button" data-view="settings" data-admin-only><span>⚙</span>Settings</button>
       <button class="nav-item" type="button" id="passwordSetup" hidden><span>⚿</span>Set password</button>
+      <button class="nav-item" type="button" id="security" hidden><span>⛨</span>Account security</button>
       <button class="nav-item" type="button" id="logout" hidden><span>↪</span>Sign out</button>
     </nav>
 
@@ -351,6 +352,12 @@
     </main>
   </div>
   <section id="printInvoice" class="print-only" aria-hidden="true"></section>
+  <dialog id="securityDialog">
+    <h3>Account security</h3>
+    <p>Lost a phone, or signed in on someone else’s? End your sign-in on every device, including this one.</p>
+    <button class="btn danger-btn" type="button" id="logoutEverywhere">Sign out everywhere</button>
+    <button class="btn ghost" type="button" id="closeSecurity">Close</button>
+  </dialog>
   <dialog id="setupDialog">
     <h3>Private password setup link</h3>
     <p>Share only with <strong id="inviteEmail"></strong>. Anyone with this one-time link can set the password for 30 minutes.</p>

@@ -106,4 +106,14 @@ test('verified setup, single-use links, owner invitations, login, session expiry
   assert.equal((await post(login, known)).status, 429, 'a known phone has the same limit');
   sqlite.exec('UPDATE login_attempts SET expires=0');
   assert.equal((await post(login)).status, 200);
+
+  // Lost phone: end every sign-in of this account, and only this account.
+  const [phone, laptop] = [await post(login), await post(login)].map(response => response.headers.getSetCookie()[0].split(';')[0]);
+  const sessions = () => sqlite.prepare('SELECT email, count(*) AS n FROM login_sessions GROUP BY email').all().map(row => [row.email, row.n]);
+  sqlite.prepare('INSERT INTO login_sessions (digest, email, expires) VALUES (?, ?, ?)').run('other', driver, Date.now() + 1e6);
+  assert.equal((await post({ action: 'logout-everywhere' })).status, 200);
+  assert.equal(sessions().find(row => row[0] === owner)[1] >= 2, true, 'a stranger cannot end sessions');
+  assert.equal((await post({ action: 'logout-everywhere' }, laptop)).status, 200);
+  assert.deepEqual(sessions(), [[driver, 1]]);
+  assert.equal((await post(invite, phone)).status, 403);
 });

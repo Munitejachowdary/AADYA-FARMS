@@ -69,9 +69,9 @@
     location.replace('/login.html');
   }
 
-  async function authAction(action, email) {
+  async function authAction(action, details) {
     const response = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, email }) });
+      body: JSON.stringify({ action, ...details }) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Request failed. Try again.');
     return result;
@@ -79,7 +79,7 @@
 
   async function sendInvitation(email) {
     try {
-      const result = await authAction('invite', email);
+      const result = await authAction('invite', { email });
       $('#inviteEmail').textContent = email;
       $('#inviteLink').value = result.url;
       $('#setupDialog').showModal();
@@ -2236,14 +2236,19 @@
     }
     if (directLogin === true) {
       $('#logout').hidden = false;
-      $('#logout').onclick = async () => {
+      const signOut = async action => {
         if (pendingSave || cloudSaving) return toast('Wait for your changes to save before signing out.');
         try {
-          await authAction('logout');
+          await authAction(action);
           try { localStorage.setItem('aadyaLogout', String(Date.now())); } catch { /* Storage may be disabled. */ }
           lockLedger();
         } catch (error) { toast(error.message); }
       };
+      $('#logout').onclick = () => signOut('logout');
+      $('#security').hidden = false;
+      $('#security').onclick = () => $('#securityDialog').showModal();
+      $('#closeSecurity').onclick = () => $('#securityDialog').close();
+      $('#logoutEverywhere').onclick = () => { $('#securityDialog').close(); return signOut('logout-everywhere'); };
       window.addEventListener('storage', event => { if (event.key === 'aadyaLogout') lockLedger(); });
       window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
       window.addEventListener('beforeunload', event => {

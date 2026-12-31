@@ -62,8 +62,8 @@
 .stop-line button:disabled{opacity:.3;cursor:default}
 .stop-line small{display:block;color:var(--muted)}
 .app-shell[hidden]{display:none!important}#authStatus{text-align:center;padding:3rem}
-#setupDialog{width:min(420px,92vw);padding:22px;color:var(--ink);border:0;border-radius:16px;overflow-wrap:anywhere}
-#setupDialog::backdrop{background:#18313d77}
+#setupDialog,#securityDialog{width:min(420px,92vw);padding:22px;color:var(--ink);border:0;border-radius:16px;overflow-wrap:anywhere}
+#setupDialog::backdrop,#securityDialog::backdrop{background:#18313d77}
 #inviteLink{display:block;width:100%;padding:12px;margin:15px 0}
 .stop-grip{display:grid;place-items:center;min-height:44px;font:26px system-ui;color:#47635f;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #stopRows.dragging{overflow-anchor:none;user-select:none;cursor:grabbing}
