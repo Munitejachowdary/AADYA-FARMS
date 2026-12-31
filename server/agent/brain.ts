@@ -6,7 +6,8 @@ export type Channel = "pause-order" | "feedback" | "referral" | "new-order" | "w
 export type Input = Record<string, unknown>;
 type Pause = Dates & { customerId: string };
 type Feedback = { id: string; customerId: string; phone: string; rating: number; comment: string; date: string; status: string; createdAt: number };
-type Lead = { id: string; fromPhone: string; fromCustomerId: string | null; friendName: string; friendPhone: string; area: string; status: string; date: string; createdAt: number };
+type Lead = { id: string; fromPhone: string; fromCustomerId: string | null; friendName: string; friendPhone: string; area: string; status: string; date: string; createdAt: number; order?: Order };
+type Order = { routeId: string; defaultQty: number; defaultUnit: string };
 type Field = "name" | "phone" | "address" | "routeId" | "quantity" | "unit" | "friendName" | "friendPhone" | "area" | "rating" | "date";
 type Memory = { intent: Intent; local: boolean; fields: Input; waiting?: Field; lead?: boolean };
 type ResponseBody = { reply: string; error?: string; duplicate?: boolean; id?: string; due?: number; alertOwner?: boolean; customer?: Customer };
@@ -19,6 +20,7 @@ export type Ledger = {
 export type Context = { now: number; id: string; routes: string[]; routeNames?: string[]; eventId?: string; suggestedIntent?: Intent };
 // A caller's number can be faked, so a call never reveals money and pauses only briefly.
 const CALL_PAUSE_DAYS = 31;
+export const MESSAGES_PER_HOUR = 30;
 const actions: Partial<Record<Channel, Intent>> = {
   "pause-order": "PAUSE", feedback: "FEEDBACK", referral: "REFERRAL", "new-order": "NEW_ORDER",
 };
@@ -100,18 +102,31 @@ export function buildReply(previous: Ledger, channel: Channel, body: Input, ctx:
     return finish({ reply: say("Sorry, should I pause milk, take feedback or start a new order?", "Sorry andi, ardham kaledu. Pause cheyala? Feedback ivvala?") }, 200, true);
   }
 
-  function lead(friendName: string, friendPhone: string, area: string, self: boolean) {
+  const closeLeads = (friendPhone: string, status: string) => {
+    data.referrals = data.referrals.map(row => row.status === "NEW_LEAD" && phoneNumber(row.friendPhone) === friendPhone ? { ...row, status } : row);
+  };
+  function lead(friendName: string, friendPhone: string, area: string, self: boolean, order?: Order) {
     const index = data.referrals.findIndex(row => phoneNumber(row.friendPhone) === friendPhone);
     const old = data.referrals[index];
     if (old) {
       // Do not overwrite another caller's contact details or attribution.
-      if (old.fromPhone === phone) data.referrals[index] = { ...old, status: "NEW_LEAD" };
+      if (old.fromPhone === phone) data.referrals[index] = { ...old, status: "NEW_LEAD", ...(order ? { friendName, area, order } : {}) };
+      // Somebody else referred this person. Their own order still has to reach the farm.
+      else if (order) data.referrals[index] = { ...old, status: "NEW_LEAD", friendName, area, order };
     } else {
       data.referrals.push({ id: ctx.id, fromPhone: phone, fromCustomerId: customer?.id || null,
-        friendName, friendPhone, area, status: "NEW_LEAD", date: today, createdAt: ctx.now });
+        friendName, friendPhone, area, status: "NEW_LEAD", date: today, createdAt: ctx.now, ...(order ? { order } : {}) });
     }
+    if (order) return finish({ id: ctx.id, reply: say(`Thank you! We noted ${order.defaultQty}${order.defaultUnit} daily. The farm will confirm before the first delivery.`,
+      `Thank you andi! Roju ${order.defaultQty}${order.defaultUnit} note chesanu. Farm confirm chesaka delivery start avutundi.`) });
     return finish({ duplicate: !!old, reply: self ? say("Thanks, the farm will follow up. No delivery was changed.", "Details note chesanu andi. Delivery change cheyaledu.") :
       say("Thank you! We'll call your friend about milk delivery.", "Super andi! Mee friend ki nenu call chesi paalu start chestanu. Thank you!") });
+  }
+
+  // Staff closing a lead on the dashboard.
+  if (!chat && intent === "REFERRAL" && body.close === true) {
+    closeLeads(phone, "CLOSED");
+    return finish({ reply: "Lead closed." });
   }
 
   if (!customer && intent !== "NEW_ORDER") {
@@ -221,6 +236,7 @@ export function buildReply(previous: Ledger, channel: Channel, body: Input, ctx:
     return finish({ due, reply: say(`Your balance due for ${month} is ₹${due}.`, `${month} ki mee baaki ₹${due} andi.`) });
   }
 
+  if (customer && !chat) closeLeads(phone, "CUSTOMER");
   if (customer) return finish({ duplicate: true, ...(chat ? {} : { customer }),
     reply: say("This number is already registered.", "Ee number already register ayyindi andi.") });
   if (chat) {
@@ -246,9 +262,10 @@ export function buildReply(previous: Ledger, channel: Channel, body: Input, ctx:
   if (!Number.isFinite(defaultQty) || defaultQty <= 0) return ask("quantity");
   const defaultUnit = normalizedUnit(fields.unit);
   if (!defaultUnit) return ask("unit");
+  // A message can come from anyone. Staff turn the request into a customer.
+  if (chat) return lead(clean(fields.name).slice(0, 200), phone, clean(fields.address).slice(0, 1000), true, { routeId, defaultQty, defaultUnit });
+  closeLeads(phone, "CUSTOMER");
   const added = core.saveCustomer(data, { name: clean(fields.name), phone, address: clean(fields.address),
     routeId, defaultQty, defaultUnit }, null, ctx.id, today);
-  return finish({ id: ctx.id, ...(chat ? {} : { customer: added }), reply: say(
-    `Done! ${defaultQty}${defaultUnit} daily from tomorrow at 6 AM. Correct?`,
-    `Done andi! Repati nunchi ${defaultQty}${defaultUnit} paalu mee intiki vastundi. Time 6 AM. Correct na?`) });
+  return finish({ id: ctx.id, customer: added, reply: `${added.name} added with ${defaultQty}${defaultUnit} daily.` });
 }

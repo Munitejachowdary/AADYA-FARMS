@@ -126,21 +126,25 @@ test('feedback distinguishes complaints, keeps comments and prompts for referral
   assert.equal(run(fixture(), { friendPhone: '12', friendName: 'A', area: 'B' }, 'referral').code, 400);
 });
 
-test('unknown callers can leave a lead or register, without a cross-account write', () => {
+test('unknown callers can leave a lead or an order request, never a live customer', () => {
   const caller = '9876543222';
   let data = chat(fixture(), 'repu paalu vaddu', caller).data;
   data = chat(data, 'Sita, East', caller).data;
   assert.equal(data.referrals[0].friendPhone, caller);
   assert.equal(data.supplyPauses.length, 0);
   for (const text of ['Naku daily 1L paalu kavali', 'Sita', caller, 'East', 'route2']) data = chat(data, text, caller).data;
-  assert.deepEqual(data.customers.at(-1).defaultQty, 1);
-  assert.equal(data.customers.at(-1).routeId, 'route2');
-  assert.equal(chat(data, 'new order', caller).result.duplicate, true);
+  assert.equal(data.customers.length, 2);
+  assert.equal(data.referrals.length, 1, 'the earlier lead becomes the order');
+  assert.deepEqual(data.referrals[0].order, { routeId: 'route2', defaultQty: 1, defaultUnit: 'L' });
   let steps = fixture();
   for (const text of ['new order', 'Sita', phone, caller, 'East', 'custom', '500', 'ml']) steps = chat(steps, text, caller).data;
-  assert.equal(steps.customers.at(-1).phone, caller);
-  assert.equal(steps.customers.at(-1).defaultUnit, 'ml');
-  assert.equal(steps.customers.at(-1).defaultQty, 500);
+  assert.equal(steps.customers.length, 2);
+  assert.deepEqual([steps.referrals[0].friendPhone, steps.referrals[0].order], [caller, { routeId: 'custom', defaultQty: 500, defaultUnit: 'ml' }]);
+  // Staff turn the request into a customer, which also closes it.
+  const approved = run(steps, { phone: caller, name: 'Sita', address: 'East', ...steps.referrals[0].order }, 'new-order');
+  assert.deepEqual([approved.data.customers.at(-1).phone, approved.data.referrals[0].status], [caller, 'CUSTOMER']);
+  assert.equal(chat(approved.data, 'new order', caller).result.duplicate, true);
+  assert.equal(run(steps, { phone: caller, close: true }, 'referral').data.referrals[0].status, 'CLOSED');
   const details = { name: 'Sita', address: 'East', phone: caller, routeId: 'route1', unit: 'L', quantity: 1 };
   for (const changes of [{ quantity: 0 }, { quantity: -1 }, { quantity: 'Infinity' }, { unit: 'kg' }, { routeId: 'fake' }]) {
     assert.equal(run(fixture(), { ...details, ...changes }, 'new-order').code, 400);
@@ -272,6 +276,17 @@ test('a phone call never reveals a balance and cannot pause for long', async t =
   assert.equal((await call('pause tomorrow')).code, 200);
   assert.equal(read().supplyPauses.length, 1);
   assert.deepEqual([sent.length, sent[0].type, sent[0].phone], [1, 'WHATSAPP_REPLY', phone], 'the real customer is told');
+});
+
+test('one sender cannot flood the ledger with messages', async () => {
+  seed();
+  const send = (n, from = phone) => post('whatsapp', { phone: from, text: 'hello', eventId: 'flood-' + from + n }, { authorization: 'Bearer wa-test' });
+  for (let i = 0; i < 30; i++) assert.equal((await send(i)).ignored, undefined);
+  const revision = () => db.prepare('SELECT revision FROM ledger_state WHERE id=1').get().revision;
+  const before = revision();
+  assert.equal((await send(30)).ignored, true);
+  assert.equal(revision(), before, 'nothing is written above the limit');
+  assert.equal((await send(1, other)).ignored, undefined, 'other customers are not affected');
 });
 
 test('parallel inbox writes retry when another agent changes the ledger', async () => {

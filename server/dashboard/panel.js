@@ -27,8 +27,8 @@ export const dashboardPanel = `
     <div class="agent-list" id="feedbackList"></div>
   </article>
   <article class="panel">
-    <div class="panel-head"><h3>New referrals</h3><strong class="tag" id="leadTotal"></strong></div>
-    <p class="muted">All open leads · tap to call</p>
+    <div class="panel-head"><h3>New orders and referrals</h3><strong class="tag" id="leadTotal"></strong></div>
+    <p class="muted">Orders sent on WhatsApp wait here until you add them</p>
     <div class="agent-list" id="leadList"></div>
   </article>
 </section>

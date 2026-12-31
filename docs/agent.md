@@ -86,6 +86,10 @@ curl -sS "$BASE/api/agent/new-order" -H "Cookie: $COOKIE" -H 'Content-Type: appl
 
 The agent accepts L or ml and a positive quantity. It reuses `core.saveCustomer` and returns an existing match without editing it. With conversational input, supplied fields are remembered and missing fields are requested in order. A caller must confirm their own number. The standard routes and existing custom routes are available.
 
+Only signed-in staff can create a customer. An order sent by WhatsApp or a call is saved as a request. An admin sees it on the dashboard under **New orders and referrals** and selects **Add customer** or **Close**.
+
+Each sender gets at most 30 messages an hour per channel. Messages above that are ignored without an answer.
+
 ### 5. Simulate WhatsApp
 
 ```bash

@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../../db";
 import { ledgerState } from "../../db/schema";
 import { currentUser } from "../auth/directory";
-import { buildReply } from "./brain";
+import { MESSAGES_PER_HOUR, buildReply } from "./brain";
 import type { Channel, Input, Ledger, Log } from "./brain";
 import { authorizeWebhook, equalSecret, object, webhookEvents } from "./webhooks";
 import { detectIntent, parseDateFromText, phoneNumber } from "./lib";
@@ -51,6 +51,10 @@ async function apply(channel: Channel, input: Input, actor: string, extraRoutes:
     if (existing) return { value: { code: existing.code, result: { duplicate: true, reply: existing.result, intent: existing.intent,
       ...(existing.code !== 200 ? { error: existing.result } : {}) } } };
     const conversational = channel === "whatsapp" || channel === "call";
+    // Nothing is saved or answered above the limit, so one sender cannot flood the ledger.
+    if (conversational && (state.agentLogs || []).filter(log => log.type === channel && log.phone === phone && now - log.createdAt < 3600000).length >= MESSAGES_PER_HOUR) {
+      return { value: { code: 200, result: { ignored: true, error: "Too many messages from this number." } } };
+    }
     const recent = state.agentLogs?.slice().reverse().find(log => log.type === channel && log.phone === phone && now - log.createdAt < 1800000);
     const suggestedIntent = conversational && !!phone && !recent?.memory && typeof input.text === "string" ? await classify(input.text) : undefined;
     const routes = ["route1", "route2", ...extraRoutes.map(route => route.id)];

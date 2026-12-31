@@ -959,6 +959,21 @@
     }
   }
 
+  // Turn a WhatsApp order into a customer, or close a lead.
+  async function answerLead(bar, path, body) {
+    const buttons = [...bar.children];
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      const response = await fetch(`/api/agent/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      toast(result.reply);
+      dashboardKey = '';
+      await pullOnlineState({ force: true });
+      renderDashboard();
+    } catch (error) { toast(error.message); buttons.forEach(button => { button.disabled = false; }); }
+  }
+
   function paintAgent(report) {
     const { feedbacks = [], activePauses = [], referrals = [], agentLogs = [], feedbackCounts = {} } = report;
     const month = monthLabel(report.month);
@@ -974,7 +989,7 @@
       container.replaceChildren();
       if (!items.length) container.textContent = empty;
       for (const item of items) {
-        const [name, detail, flag, phone] = describe(item);
+        const [name, detail, flag, phone, actions = []] = describe(item);
         const row = document.createElement('div');
         row.className = 'agent-row' + (flag ? ' needs-attention' : '');
         const title = document.createElement('strong');
@@ -990,6 +1005,17 @@
           call.setAttribute('aria-label', 'Call ' + name);
           row.append(call);
         }
+        if (actions.length) {
+          const bar = document.createElement('div');
+          bar.className = 'agent-actions';
+          for (const [label, path, body] of actions) {
+            const button = document.createElement('button');
+            button.type = 'button'; button.className = 'btn ghost'; button.textContent = label;
+            button.onclick = () => answerLead(bar, path, body);
+            bar.append(button);
+          }
+          row.append(bar);
+        }
         container.append(row);
       }
     }
@@ -998,7 +1024,11 @@
     list('#feedbackList', feedbacks, 'No feedback this month.', f =>
       [`${f.rating}/5 · ${f.customerLabel}`, `${dateLabel(f.date)} · ${f.comment || f.status}`, f.status === 'COMPLAINT', f.status === 'COMPLAINT' ? f.phone : '']);
     list('#leadList', referrals, 'No open leads.', lead =>
-      [lead.friendName, `${lead.area} · ${lead.friendPhone}`, false, lead.friendPhone]);
+      [lead.friendName, `${lead.area} · ${lead.friendPhone}${lead.order ? ` · Wants ${number(lead.order.defaultQty)} ${lead.order.defaultUnit} daily · ${routeLabel(lead.order.routeId)}` : ''}`,
+        !!lead.order, lead.friendPhone, [
+          ...(lead.order ? [['Add customer', 'new-order', { phone: lead.friendPhone, name: lead.friendName, address: lead.area,
+            routeId: lead.order.routeId, quantity: lead.order.defaultQty, unit: lead.order.defaultUnit }]] : []),
+          ['Close', 'referral', { phone: lead.friendPhone, close: true }]]]);
     list('#agentLogList', agentLogs, 'No agent activity yet.', log => [
       `${log.status} · ${log.intent} · ${log.phone || 'Unknown caller'}`,
       `${new Date(log.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST · ${log.type} · ${log.inputText} → ${log.result}`,
