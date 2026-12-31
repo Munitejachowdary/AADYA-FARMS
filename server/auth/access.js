@@ -1,0 +1,30 @@
+export const OWNER = "aadyafarms08@gmail.com";
+export const USER_ROLES = Object.freeze({
+  [OWNER]: "admin",
+  "muniteja@mcsquared.ai": "admin",
+  "munitejachowdary@gmail.com": "admin",
+  "s.kachavarapu@gmail.com": "admin",
+  "durusandeeps@gmail.com": "operator",
+});
+
+export function getRoleForEmail(email, users = []) {
+  const key = String(email || "").trim().toLowerCase();
+  return normalizeRole(Object.hasOwn(USER_ROLES, key) ? USER_ROLES[key] : users.find(user => user.email === key)?.role);
+}
+
+export function normalizeRole(role) {
+  if (role === "admin") return "admin";
+  if (role === "operator" || role === "editor") return "operator";
+  return null;
+}
+
+// Returns why an operator may not make this change, or null when it is allowed.
+// "deletions" is how many records of the same kind this one save deletes.
+export function operatorChangeError({ collection, after }, deletions) {
+  if (collection === "settings") return "Only an admin can change business settings.";
+  if (after !== null) return null;
+  if (collection === "customers") return "Operators cannot delete customer profiles.";
+  if (collection === "farmers") return "Operators cannot delete farmer profiles.";
+  if (collection === "invoiceNumbers") return "Operators cannot delete invoice numbers.";
+  return deletions > 1 ? "Operators can delete only one individual record at a time." : null;
+}

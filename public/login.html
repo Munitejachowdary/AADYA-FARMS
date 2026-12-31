@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="same-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com; connect-src 'self' https://accounts.google.com; style-src 'self' https://accounts.google.com; base-uri 'none'; form-action 'self'; object-src 'none'">
+<title>Sign in · Aadya Farms</title>
+<link rel="icon" href="/ledger/favicon.svg">
+<link rel="stylesheet" href="/login.css">
+<script defer src="/login.js?v=2"></script>
+</head>
+<body>
+<main>
+  <header><img src="/ledger/assets/aadya-logo.png" alt="Aadya Farms"><div>Aadya Farms<small>MILK LEDGER</small></div></header>
+  <h1>Welcome back</h1>
+  <p id="hint">Sign in with your farm account.</p>
+  <form method="post">
+    <label id="emailRow">Email address<input type="email" name="email" autocomplete="username" maxlength="254" required></label>
+    <label id="passwordRow">Password
+      <span class="field"><input name="password" type="password" autocomplete="current-password" maxlength="128" required><button id="show" type="button">Show</button></span>
+    </label>
+    <label id="confirmRow" hidden>Confirm password<input name="confirmation" type="password" autocomplete="new-password" disabled required></label>
+    <label id="rememberRow"><input type="checkbox" name="remember">Remember me for 30 days on this device</label>
+    <button id="submit" disabled>Sign in</button>
+    <div id="googleButton" hidden></div>
+    <a id="setup" hidden>First sign-in or forgot password?</a>
+    <p id="help" hidden>Verify once with Cloudflare or ask the owner for a private setup link.</p>
+    <a id="back" hidden href="/login.html">Back to sign in</a>
+    <p role="status" aria-live="polite"></p>
+  </form>
+</main>
+</body>
+</html>

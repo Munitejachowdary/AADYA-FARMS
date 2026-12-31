@@ -15,14 +15,14 @@ export function getDb() {
   });
 }
 let email;
+export const env = {};
 export const getAuthenticatedUser = async () => ({ email });
 const hooks = registerHooks({
   resolve(specifier, context, next) {
-    if (['../../authenticated-user', '../../../db'].includes(specifier)) {
+    if (specifier === 'cloudflare:workers' || /^[./]+\/(db|authenticated-user)$/.test(specifier)) {
       return { url: import.meta.url, shortCircuit: true };
     }
-    if (specifier === "./directory") return next("./directory.ts", context);
-    return next(specifier === '../../../db/schema' ? specifier + '.ts' : specifier, context);
+    return next(/^\.[\w./-]*\/[\w-]+$/.test(specifier) ? specifier + '.ts' : specifier, context);
   }
 });
 
@@ -32,13 +32,17 @@ test('only the owner can add accounts and routes, and only the owner sees accoun
   const create = async body => (await PATCH(new Request("https://example.com/api/state", { method: "PATCH", body: JSON.stringify(body) }))).status;
   const route = { action: 'route', name: 'East' };
   const account = { action: 'user', email: 'driver@example.com', role: 'operator' };
-  email = 'aadyafarms08a@gmail.com';
+  email = 'aadyafarms08@gmail.com';
   assert.equal(await create(account), 200);
   assert.equal(await create(account), 400);
   assert.equal(await create({ ...account, email: 'admin@example.com', role: 'admin' }), 200);
   assert.equal(await create(route), 200);
   assert.ok((await (await GET()).json()).users.some(user => user.email === account.email));
-  for (email of [account.email, 'admin@example.com', 'aadyafarms08@gmail.com']) {
+  email = 'aadyafarms08a@gmail.com';
+  assert.equal((await GET()).status, 401);
+  assert.equal(await create(route), 403);
+  assert.equal(await create(account), 403);
+  for (email of [account.email, 'admin@example.com', 'muniteja@mcsquared.ai']) {
     const data = await (await GET()).json();
     assert.equal(data.role, email === account.email ? 'operator' : 'admin');
     assert.equal(data.users, undefined);

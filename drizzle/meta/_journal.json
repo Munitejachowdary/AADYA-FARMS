@@ -8,6 +8,27 @@
       "when": 1789840437375,
       "tag": "0000_long_lady_bullseye",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797249413019,
+      "tag": "0001_login_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797249751862,
+      "tag": "0002_password_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798747784126,
+      "tag": "0003_ledger_tables",
+      "breakpoints": true
     }
   ]
 }

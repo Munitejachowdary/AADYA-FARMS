@@ -9,11 +9,12 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=5">
   <link rel="apple-touch-icon" href="assets/aadya-logo.png?v=5">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=19">
   <link rel="stylesheet" href="bills.css?v=5">
 </head>
 <body data-role="loading">
-  <div class="app-shell">
+  <p id="authStatus" role="status">Checking access…</p>
+  <div class="app-shell" hidden>
     <header class="topbar no-print">
       <button class="mobile-menu-toggle" id="mobileMenuToggle" type="button" aria-label="Open navigation" aria-controls="mainNavigation" aria-expanded="false">☰</button>
       <div class="brand-lockup">
@@ -37,6 +38,8 @@
       <button class="nav-item" type="button" data-view="ride"><span>➜</span>Ride</button>
       <button class="nav-item" type="button" data-view="invoices"><span>▤</span>Invoices</button>
       <button class="nav-item" type="button" data-view="settings" data-admin-only><span>⚙</span>Settings</button>
+      <button class="nav-item" type="button" id="passwordSetup" hidden><span>⚿</span>Set password</button>
+      <button class="nav-item" type="button" id="logout" hidden><span>↪</span>Sign out</button>
     </nav>
 
     <main class="workspace no-print" id="workspace">
@@ -274,33 +277,43 @@
       </section>
 
       <section class="view" id="view-settings" data-page="settings" data-admin-only>
-        <div class="page-head"><div><p class="eyebrow">SETTINGS</p><h2>Business and backup</h2><p class="muted">Records are saved online for approved logins, with a local copy on this device.</p></div></div>
+        <div class="page-head"><div><p class="eyebrow">SETTINGS</p><h2>Routes and business settings</h2><p class="muted" id="settingsAccount"></p></div></div>
+        <section class="panel" id="routeManager">
+          <div class="panel-head"><h3>Delivery routes</h3></div>
+          <form class="form-grid" data-create="route" id="newRoute" hidden>
+            <label>Route name<input name="name" required maxlength="80" placeholder="e.g. East route"></label>
+            <label>Delivery partner (optional)<input name="partner" maxlength="80" placeholder="Partner name"></label>
+            <button class="btn primary span-2" type="submit">+ Add route</button>
+          </form>
+          <p class="field-help" id="routePermission" hidden>Only the owner (aadyafarms08@gmail.com) can add routes. All admins can change delivery order below.</p>
+          <div id="routeList"></div>
+        </section>
         <section class="panel" id="stopEditor">
           <div class="panel-head wrap">
             <h3>Delivery order</h3>
             <label>Route<select id="orderRoute" data-route-select></select></label>
           </div>
-          <p class="field-help">Move stops with the arrows or enter a position. The ride and daily list follow this order.</p>
+          <p class="field-help">Drag the ⠿ handle up or down, use the arrows or enter a position. Tap Save order when finished. The ride and daily list follow this order.</p>
           <div id="stopRows"></div>
           <div class="form-actions">
             <button class="btn primary" type="button" id="saveStops" disabled>Save order</button>
             <button class="btn ghost" type="button" id="resetStops" disabled>Undo changes</button>
           </div>
         </section>
+        <section class="panel" id="moveLedger" hidden>
+          <div class="panel-head"><h3>Move to the new storage</h3></div>
+          <p class="muted">The current storage has a fixed size limit and will fill up. Moving removes that limit and records who changed what. Download a backup first.</p>
+          <div class="form-actions"><button class="btn primary" type="button" data-action="move-ledger">Check and move</button></div>
+          <p class="field-help" id="moveStatus" role="status"></p>
+        </section>
         <section class="panel" id="ownerPanel" hidden>
-          <div class="panel-head"><h3>Users and delivery routes</h3></div>
+          <div class="panel-head"><h3>Users</h3></div>
           <div class="two-column">
             <form class="form-grid" data-create="user">
               <label>Email<input type="email" name="email" required maxlength="254"></label>
               <label>Role<select name="role"><option value="operator">Operator</option><option value="admin">Admin</option></select></label>
               <button class="btn primary span-2">Add user</button>
               <div class="span-2 muted" id="userList" style="overflow-wrap:anywhere"></div>
-            </form>
-            <form class="form-grid" data-create="route">
-              <label>Route name<input name="name" required maxlength="80"></label>
-              <label>Delivery partner<input name="partner" maxlength="80"></label>
-              <button class="btn primary span-2">Add route</button>
-              <div class="span-2 muted" id="routeList"></div>
             </form>
           </div>
         </section>
@@ -322,21 +335,34 @@
             <div class="panel-head"><div><p class="eyebrow">YOUR DATA</p><h3>Backup and restore</h3></div></div>
             <div class="settings-actions">
               <button class="setting-row" type="button" data-action="backup"><span><strong>Download backup</strong><small>Save customers, routes, no-milk dates, bottle status, farmers, payments and settings as one file</small></span><b>↓</b></button>
-              <label class="setting-row"><span><strong>Restore backup</strong><small>Import a previous Aadya Ledger backup</small></span><b>↑</b><input id="restoreFile" type="file" accept="application/json,.json"></label>
-              <button class="setting-row danger" type="button" data-action="clear-all"><span><strong>Erase all local data</strong><small>This cannot be undone without a backup</small></span><b>×</b></button>
+              <label class="setting-row"><span><strong>Restore backup</strong><small>Replaces the online ledger for everyone</small></span><b>↑</b><input id="restoreFile" type="file" accept="application/json,.json"></label>
+              <button class="setting-row danger" type="button" data-action="clear-all"><span><strong>Erase the ledger for everyone</strong><small>Clears the online ledger on every device</small></span><b>×</b></button>
             </div>
             <div class="privacy-note"><strong>Online + local safety copy</strong><p>Approved logins share the same backend records. Make a backup regularly so you also have your own downloadable copy.</p></div>
+            <details class="agent-history"><summary data-action="show-history">Who changed what</summary><div class="agent-list" id="historyList"></div></details>
           </section>
         </div>
       </section>
     </main>
   </div>
   <section id="printInvoice" class="print-only" aria-hidden="true"></section>
+  <dialog id="setupDialog">
+    <h3>Private password setup link</h3>
+    <p>Share only with <strong id="inviteEmail"></strong>. Anyone with this one-time link can set the password for 30 minutes.</p>
+    <input id="inviteLink" readonly aria-label="One-time setup link">
+    <button class="btn primary" type="button" id="copyLink">Copy link</button>
+    <button class="btn ghost" type="button" id="closeLink">Close</button>
+  </dialog>
+  <div id="syncNotice" class="sync-notice no-print" role="alert" hidden>
+    <strong>Some of your changes were not saved</strong>
+    <ul></ul>
+    <button class="btn ghost" type="button" data-action="dismiss-sync">Got it</button>
+  </div>
   <div id="toast" class="toast no-print" role="status" aria-live="polite"></div>
   <dialog id="confirmDialog"><form method="dialog"><h3 id="dialogTitle">Confirm</h3><p id="dialogText"></p><div class="dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn danger-btn" id="dialogConfirm" value="confirm">Continue</button></div></form></dialog>
   <dialog id="shareHelpDialog"><form method="dialog"><h3>Share the bill image from your phone</h3><p>This browser cannot attach the bill image to its sharing screen, so the image was downloaded instead. Open WhatsApp and attach the downloaded PNG image to the customer.</p><div class="dialog-actions"><button class="btn whatsapp" value="ok">OK</button></div></form></dialog>
-  <script src="assets/pdf-lib.min.js"></script><script src="assets/fontkit.umd.min.js"></script><script src="assets/pdf-fonts.js"></script><script src="ledger-core.js?v=15"></script><script src="app.js?v=15"></script>
-  <link rel="stylesheet" href="mobile-navigation.css?v=15">
-  <script src="mobile-navigation.js?v=15"></script>
+  <script src="assets/pdf-lib.min.js"></script><script src="assets/fontkit.umd.min.js"></script><script src="assets/pdf-fonts.js"></script><script src="ledger-core.js?v=19"></script><script src="ledger-sync.js?v=19"></script><script src="app.js?v=19"></script>
+  <link rel="stylesheet" href="mobile-navigation.css?v=19">
+  <script src="mobile-navigation.js?v=19"></script>
 </body>
 </html>

@@ -12,34 +12,63 @@ A private, mobile-friendly milk delivery ledger for Aadya Farms. Customer, deliv
 - Share an invoice through WhatsApp Business from the phone share sheet.
 - Download and restore JSON backups.
 
-## Online synchronization
+## Saving and sharing
 
-The app loads the shared ledger from its private backend and saves each change online. It also keeps a browser copy for recovery if the connection drops. On first launch after this upgrade, a browser that already has ledger data uploads it when the backend is empty; a new empty browser does not replace existing data.
+Each device sends only the records it added, edited or deleted. The server applies them to the current ledger, so people can work at the same time and drivers can work offline.
 
-The header displays `Saved online · shared` when synchronization succeeds. Changes made on another signed-in device are checked periodically and on reload.
+- If two people change the same record, the first save stays. The second person sees which change was not saved.
+- Unsaved work stays on the phone (original site) until it is saved. On the direct login site, keep the tab open until the header shows `Saved online · shared`.
+- **Restore backup** and **Erase** change the ledger for everyone. They need an admin and a connection.
+- **Settings → Who changed what** lists recent changes once the ledger uses the new storage.
+
+## Folder guide
+
+| Folder | What is inside |
+| --- | --- |
+| `app/` | Web addresses only. Each `app/api/.../route.ts` checks who is asking, then calls `server/` |
+| `server/auth/` | Sign-in, sessions, users and roles |
+| `server/ledger/` | Saving and reading records, checking them, and the move to tables |
+| `server/dashboard/` | Admin dashboard figures |
+| `server/agent/` | WhatsApp and call assistant |
+| `public/ledger/` | The app people use: `index.html`, `app.js` (screens), `ledger-core.js` (billing rules), `ledger-sync.js` (sending and merging changes) |
+| `public/login.*` | Sign-in page |
+| `db/`, `drizzle/` | Database tables and the numbered migrations that create them |
+| `tests/` | Automated tests. Run them with `pnpm test` |
+| `docs/` | [Deployment](docs/deployment.md) and the [customer agent](docs/agent.md) |
+| `scripts/`, `build/`, `.openai/` | Tools for building and hosting. Rarely need changing |
 
 ## Access
 
-The ChatGPT-hosted site is restricted by its Sites access list. The standalone
-Cloudflare Worker must be protected by Cloudflare Access. In both environments,
-the backend includes the following accounts by default. Only the owner can add
-users and routes under **Settings → Users and delivery routes**. New users also
-need access through the hosting provider. Directory data is stored separately
-in ledger_state row 2 and is excluded from ledger backups.
+Use the [Aadya Farms login](https://aadya-farms-login.aadyafarms08.workers.dev/login)
+for daily access. Existing users can select **First sign-in or forgot password?**
+to verify through the original Access-protected Worker, then choose a password
+of 10–128 characters. The original site also offers **Set password** in its menu.
 
-- `aadyafarms08a@gmail.com` (owner)
+Only the owner can add users or routes under **Settings → Users or Settings → Delivery routes**.
+Choose Admin or Operator when creating a user. Send the displayed setup link
+privately to the intended user. For an existing account use **Setup link** beside
+its email. Links are single-use, valid for 30 minutes, and replaced when a new
+link is created. Password changes end existing direct sessions. No invitation
+emails are sent automatically. Staff with a setup link can use direct login
+without a Cloudflare Access account.
+
+Direct login uses the shared D1 database. The browser session lasts up to 12
+hours, or 30 days with **Remember me**. Sign out on shared devices. Direct login
+requires a connection to open the ledger. Keep the tab open until saves complete.
+Users and routes live in ledger_state row 2. Ledger backups exclude the directory
+and all login credentials, setup tokens and sessions.
+
+The built-in accounts are listed below. Unmarked accounts are admins.
+
+- `aadyafarms08@gmail.com` (owner)
 - `durusandeeps@gmail.com` (operator)
 
-- `aadyafarms08@gmail.com`
 - `muniteja@mcsquared.ai`
 - `munitejachowdary@gmail.com`
 - `s.kachavarapu@gmail.com`
 
-These existing accounts are Admins. To add a staff member without dashboard access,
-allow their exact email in the **application's** Cloudflare Access policy and map
-that email to `"operator"` in `app/api/state/access.js`, then deploy the code.
-`"editor"` is accepted as another name for the same restricted app role.
-They do not need membership of your Cloudflare management account.
+The original Cloudflare address still requires approval in its Access policy.
+The separate ChatGPT-hosted site uses the Sites access list.
 
 Operators start on **Add milk**. They can work with deliveries, customers,
 farmers, invoices and payments, but not the Admin dashboard or Settings.
@@ -47,7 +76,7 @@ The dashboard panel and monthly report are returned by the backend only for
 an authenticated Admin. Operators still see the underlying records needed for
 their work, such as an individual customer's invoice balance.
 
-The Cloudflare version validates the signed `Cf-Access-Jwt-Assertion` using the
+The original Cloudflare Worker validates the signed `Cf-Access-Jwt-Assertion` using the
 Access team domain and application audience. Set both non-secret variables in
 `wrangler.deploy.jsonc` after creating the Access application:
 
@@ -69,15 +98,15 @@ Production resources:
 Requirements: Node.js 22 or newer, pnpm, and a Cloudflare account with Workers
 and D1 access.
 
-```bash
-pnpm install --frozen-lockfile
-pnpm exec wrangler login --device
-pnpm cloudflare:db:migrate
-pnpm cloudflare:deploy
-```
+See [docs/deployment.md](docs/deployment.md) for releases, new databases and the
+move to the new storage. The direct Worker requires a high-entropy
+`PASSWORD_PEPPER` secret. Keep its existing value across releases. Replacing it
+invalidates password verifiers.
 
-Run the database migration only when creating a new empty database. Regular
-code updates require only `pnpm cloudflare:deploy`.
+Optional Google sign-in requires a Google web client with the direct login
+origin registered. Set `GOOGLE_CLIENT_ID` in the direct Worker's vars and
+redeploy. Only approved verified Gmail or Google Workspace accounts can sign in.
+The button stays hidden without this configuration.
 
 Before using the Worker, open Cloudflare **Workers & Pages →
 aadya-farms-ledger → Access**, protect **All traffic**, and restrict the policy
@@ -90,4 +119,4 @@ is working; deploying this Worker does not delete or move the original records.
 
 ## Backup
 
-Use **Settings → Download backup** regularly. Restoring a backup updates both the current browser copy and the shared online ledger.
+Use **Settings → Download backup** regularly. Restoring a backup replaces the shared online ledger for everyone.

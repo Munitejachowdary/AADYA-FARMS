@@ -7,9 +7,11 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
+    "DIRECT_ORIGIN": "https://aadya-farms-login.aadyafarms08.workers.dev",
     "CF_ACCESS_TEAM_DOMAIN": "https://wispy-band-8284.cloudflareaccess.com",
     "CF_ACCESS_AUD": "464e2c46ac6f84d97100ebadd734155fae7723d2fd4c2bd9f3a28d7c8375f025"
   },
+  "ratelimits": [{ "name": "LOGIN_LIMIT", "namespace_id": "981602", "simple": { "limit": 20, "period": 60 } }],
   "no_bundle": true,
   "rules": [
     {

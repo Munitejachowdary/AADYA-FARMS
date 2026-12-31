@@ -1,0 +1,79 @@
+import { registerHooks } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { drizzle } from 'drizzle-orm/sqlite-proxy';
+
+const sqlite = new DatabaseSync(':memory:');
+for (const name of ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup']) {
+  sqlite.exec(readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8'));
+}
+const execute = async (sql, args, method) => {
+  const statement = sqlite.prepare(sql);
+  if (method === 'run') return { rows: [], ...statement.run(...args) };
+  statement.setReturnArrays(true);
+  return { rows: statement.all(...args) };
+};
+export const getDb = () => drizzle(execute, batch => Promise.all(batch.map(q => execute(q.sql, q.params, q.method))));
+export const env = { DIRECT_ORIGIN: "https://farm.example", PASSWORD_PEPPER: "test-only" };
+let request;
+export const headers = () => request.headers;
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    if (['cloudflare:workers', 'next/headers'].includes(specifier) || /^[./]+\/db$/.test(specifier)) {
+      return { url: import.meta.url, shortCircuit: true };
+    }
+    return next(/^\.[\w./-]*\/[\w-]+$/.test(specifier) ? specifier + '.ts' : specifier, context);
+  }
+});
+
+test('verified setup, single-use links, owner invitations, login, session expiry and revocation', async () => {
+  const { GET, POST } = await import('../app/api/auth/route.ts');
+  const { currentUser } = await import('../server/auth/directory.ts');
+  hooks.deregister();
+  const origin = env.DIRECT_ORIGIN;
+  const owner = 'aadyafarms08@gmail.com';
+  const driver = 'durusandeeps@gmail.com';
+  const login = { action: 'login', email: owner, password: 'test-pass1', remember: true };
+  const post = (body, cookie = '', site = origin, identity = '') => {
+    request = new Request(origin + '/api/auth', { method: 'POST', headers: { origin: site, cookie, 'content-type': 'application/json',
+      'oai-authenticated-user-id': 'test', 'oai-authenticated-user-email': identity }, body: JSON.stringify(body) });
+    return POST(request);
+  };
+  const getToken = async response => new URL((await response.json()).url).hash.slice('#setup='.length);
+  assert.equal((await GET()).status, 200);
+  assert.equal((await post({ action: 'setup' })).status, 403);
+  const token = await getToken(await post({ action: 'setup', email: driver }, '', origin, owner));
+  env.AUTH_MODE = 'password';
+  assert.equal((await post({ action: 'setup' }, '', origin, owner)).status, 403);
+  assert.equal((await post({ action: 'google', credential: 'invalid' })).status, 401);
+  assert.equal((await post(login, '', 'https://other.example')).status, 403);
+  const setup = { action: 'set-password', token, password: login.password };
+  assert.equal((await post({ ...setup, password: 'test-pass' })).status, 400);
+  assert.equal((await post(setup)).status, 200);
+  assert.equal((await post(setup)).status, 400);
+  assert.equal((await post({ ...login, password: 'wrong' })).status, 401);
+  assert.equal((await post({ ...login, email: 'unknown@example.com' })).status, 401);
+  const setCookie = (await post(login)).headers.get('set-cookie');
+  assert.match(setCookie, /HttpOnly; Secure; SameSite=Lax; Max-Age=2592000/);
+  const session = setCookie.split(';')[0];
+  const invite = { action: 'invite', email: driver };
+  assert.equal((await post(invite)).status, 403);
+  const driverToken = await getToken(await post(invite, session));
+  assert.equal((await currentUser()).role, 'admin');
+  assert.equal((await post({ ...setup, token: driverToken })).status, 200);
+  const temporary = (await post({ ...login, email: driver, remember: false })).headers.get('set-cookie');
+  assert.doesNotMatch(temporary, /Max-Age/);
+  const operator = temporary.split(';')[0];
+  assert.equal((await post(invite, operator)).status, 403);
+  assert.equal((await currentUser()).role, 'operator');
+  const newToken = await getToken(await post(invite, session));
+  assert.equal((await post({ ...setup, token: newToken, password: 'changed-passphrase' }, operator)).status, 200);
+  assert.equal(await currentUser(), null);
+  assert.equal((await post({ action: 'logout' }, session)).status, 200);
+  assert.equal(await currentUser(), null);
+  const expired = (await post(login)).headers.get('set-cookie').split(';')[0];
+  sqlite.exec('UPDATE login_sessions SET expires=0');
+  assert.equal((await post(invite, expired)).status, 403);
+});

@@ -1,14 +1,18 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'aadya-ledger-v1';
+  const OLD_KEY = 'aadya-ledger-v1'; // Whole-ledger copy kept by earlier versions.
+  const CACHE_KEY = 'aadya-ledger-v2';
   const Core = globalThis.AadyaCore || (typeof require === 'function' ? require('./ledger-core.js') : null);
+  const Sync = globalThis.AadyaSync || (typeof require === 'function' ? require('./ledger-sync.js') : null);
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const uid = (prefix = 'id') => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const localISO = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const todayISO = () => localISO(new Date());
   const currentMonth = () => todayISO().slice(0, 7);
+  const farmToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  let lastComplaint = '';
   const previousMonthForDate = iso => {
     const date = new Date(`${String(iso || todayISO()).slice(0, 7)}-01T12:00:00`);
     date.setMonth(date.getMonth() - 1);
@@ -54,7 +58,34 @@
   });
 
   const hasDOM = typeof document !== 'undefined';
-  let state = hasDOM ? loadState() : defaultState();
+  let state = defaultState();
+  let directLogin = false;
+  let setupEnabled = false;
+  let pendingSave = false;
+  let signedOut = false;
+  function lockLedger() {
+    signedOut = true;
+    clearTimeout(cloudSaveTimer);
+    $('.app-shell').hidden = true;
+    location.replace('/login.html');
+  }
+
+  async function authAction(action, email) {
+    const response = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, email }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Request failed. Try again.');
+    return result;
+  }
+
+  async function sendInvitation(email) {
+    try {
+      const result = await authAction('invite', email);
+      $('#inviteEmail').textContent = email;
+      $('#inviteLink').value = result.url;
+      $('#setupDialog').showModal();
+    } catch (error) { toast(error.message); }
+  }
   let activeView = 'dashboard';
   let editingCustomerId = null;
   let editingFarmerId = null;
@@ -99,17 +130,94 @@
     return false;
   }
 
-  function loadState() {
+  // ---- Saving and sharing ----
+  // "base" is the last copy confirmed by the server. Anything that differs from it
+  // in "state" is unsaved. Only those differences are ever sent, never the whole
+  // ledger, so this device cannot overwrite somebody else's work.
+  let base = Sync.emptyLedger();
+  let baseVersion = 0;
+  let keepQueued = false;
+  const withDefaults = ledger => {
+    const defaults = defaultState();
+    return { ...defaults, ...ledger, settings: { ...defaults.settings, ...ledger.settings } };
+  };
+  const copy = value => JSON.parse(JSON.stringify(value));
+  const unsavedChanges = () => Sync.diff(base, state, { defaults: defaultState() });
+  const unsavedKey = email => `aadyaUnsaved:${email}`;
+
+  // The Access site keeps a copy for offline use. Direct login stores nothing.
+  function readLocal(key) {
+    if (directLogin) return null;
+    try { return JSON.parse(localStorage.getItem(key)); }
+    catch (error) { console.warn('Could not read saved data', error); return null; }
+  }
+  function writeLocal(key, value) {
+    if (directLogin) return true;
     try {
-      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      if (stored && stored.settings && Array.isArray(stored.customers)) return { ...defaultState(), ...stored, settings: { ...defaultState().settings, ...stored.settings } };
-    } catch (error) { console.warn('Could not load saved data', error); }
-    return defaultState();
+      if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (error) { console.warn('Browser storage is full', error); return false; }
+  }
+  function keepBase() {
+    // Unsaved changes matter more than the offline copy when space runs out.
+    if (!writeLocal(CACHE_KEY, { user: currentUserEmail, revision: cloudRevision, state: base })) writeLocal(CACHE_KEY, null);
+  }
+  function keepUnsaved(changes = unsavedChanges()) {
+    if (directLogin) return;
+    const value = changes.length ? changes : null;
+    if (writeLocal(unsavedKey(currentUserEmail), value)) return;
+    writeLocal(CACHE_KEY, null);
+    if (!writeLocal(unsavedKey(currentUserEmail), value)) toast('This phone is out of storage. Stay online until your changes are saved.');
+  }
+
+  function loadLocal() {
+    const cached = readLocal(CACHE_KEY);
+    if (!cached?.state) return;
+    currentUserEmail = String(cached.user || '');
+    base = { ...Sync.emptyLedger(), ...cached.state };
+    cloudRevision = Number(cached.revision || 0);
+    rebuild(readLocal(unsavedKey(currentUserEmail)) || []);
+  }
+
+  // Show the confirmed copy plus this device's unsaved changes.
+  function rebuild(changes) {
+    state = withDefaults(copy(base));
+    const { rejected } = Sync.apply(state, changes);
+    pendingSave = changes.length > rejected.length;
+    showRejected(rejected);
+  }
+
+  const REJECTED = {
+    changed: 'someone else changed it first, so their version was kept',
+    deleted: 'someone else already deleted it',
+    'owner-deleted': 'the customer or farmer was deleted',
+    'already-delivered': 'someone else already marked this delivery',
+  };
+  function describeChange({ collection, id, after, current }) {
+    const row = after || current || {};
+    const names = { customers: 'Customer', farmers: 'Farmer', entries: row.item || 'Delivery', payments: 'Payment', supplyPauses: 'No-milk dates',
+      farmerCollections: 'Milk collection', farmerPayments: 'Farmer payment', settings: 'Setting' };
+    const who = row.customerId ? customerLabelById(row.customerId) : row.farmerId ? farmerName(row.farmerId) : row.name || (collection === 'settings' ? id : '');
+    const when = row.date || row.startDate;
+    return [names[collection], who, row.amount === undefined ? '' : money(row.amount), when ? dateLabel(when) : ''].filter(Boolean).join(' · ');
+  }
+  function showRejected(rejected) {
+    // Two devices may number the same bill at once. The first number is used by both.
+    const visible = rejected.filter(change => change.collection !== 'invoiceNumbers');
+    if (!visible.length) return;
+    for (const change of visible) {
+      const item = document.createElement('li');
+      item.textContent = `${describeChange(change)}: ${REJECTED[change.reason] || change.reason}`;
+      $('#syncNotice ul').append(item);
+    }
+    $('#syncNotice').hidden = false;
   }
 
   function saveState() {
     if (!hasDOM) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    // Opening Invoices can number many bills at once, so note them all together.
+    if (!keepQueued) { keepQueued = true; queueMicrotask(() => { keepQueued = false; keepUnsaved(); }); }
+    pendingSave = true;
     lastLocalChange = Date.now();
     cloudStatus = 'Saving online…';
     updateConnection();
@@ -117,73 +225,141 @@
     cloudSaveTimer = setTimeout(pushOnlineState, 250);
   }
 
+  async function sendToLedger(body) {
+    const response = await fetch('/api/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (directLogin && response.status === 401) { lockLedger(); return null; }
+    const result = await response.json();
+    if (response.ok) return result;
+    const error = new Error(result.error || 'Online save failed');
+    error.status = response.status;
+    throw error;
+  }
+
   async function pushOnlineState() {
-    if (!navigator.onLine) return;
-    if (cloudSaving) {
-      clearTimeout(cloudSaveTimer);
-      cloudSaveTimer = setTimeout(pushOnlineState, 250);
-      return;
-    }
+    if (signedOut || !navigator.onLine) return;
+    clearTimeout(cloudSaveTimer);
+    if (cloudSaving) { cloudSaveTimer = setTimeout(pushOnlineState, 250); return; }
+    const batch = Sync.nextBatch(unsavedChanges(), isAdmin());
+    pendingSave = false;
+    if (!batch.length) { cloudStatus = 'Saved online · shared'; updateConnection(); return; }
     cloudSaving = true;
-    let restoreOnlineCopy = false;
+    let behind = false;
     try {
-      const response = await fetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state }) });
-      const result = await response.json();
-      if (!response.ok) {
-        const error = new Error(result.error || 'Online save failed');
-        error.status = response.status;
-        throw error;
+      const result = await sendToLedger({ changes: batch, revision: cloudRevision });
+      if (!result) return;
+      const rejected = new Set(result.rejected.map(Sync.changeKey));
+      Sync.patch(base, batch.filter(change => !rejected.has(Sync.changeKey(change))));
+      if (rejected.size) {
+        // Keep edits made while this save was running, but take the server's copy of refused ones.
+        const unsaved = unsavedChanges().filter(change => !rejected.has(Sync.changeKey(change)));
+        Sync.patch(base, result.rejected.map(({ collection, id, current }) => ({ collection, id, after: current })));
+        showRejected(result.rejected);
+        rebuild(unsaved);
       }
-      cloudRevision = Number(result.revision || cloudRevision);
+      // If someone saved in between, keep the old number so the next read fetches their changes.
+      if (result.previousRevision === cloudRevision) cloudRevision = Number(result.revision);
+      else behind = result.revision !== cloudRevision;
+      baseVersion += 1;
+      const left = unsavedChanges();
+      pendingSave = left.length > 0;
+      keepBase(); keepUnsaved(left);
       if (isAdmin() && result.role !== 'admin') { currentUserRole = 'operator'; applyRoleUi(); }
-      if (isAdmin() && activeView === 'dashboard') renderDashboard();
-      cloudStatus = 'Saved online · shared';
+      if (rejected.size) renderAll({ background: true });
+      else if (isAdmin() && activeView === 'dashboard') renderDashboard();
+      cloudStatus = pendingSave ? 'Saving online…' : 'Saved online · shared';
+      if (pendingSave) cloudSaveTimer = setTimeout(pushOnlineState, 50);
     } catch (error) {
       console.warn(error);
-      if (error.status === 401 || error.status === 403) {
-        currentUserRole = 'operator'; applyRoleUi();
-        restoreOnlineCopy = true;
-        cloudStatus = 'Change blocked by access role';
-        toast(error.message);
-      } else cloudStatus = navigator.onLine ? 'Online save pending' : 'Offline · local copy safe';
+      pendingSave = true;
+      cloudStatus = directLogin ? 'Unsaved · keep this tab open' : navigator.onLine ? 'Online save pending' : 'Offline · local copy safe';
+      if (error.status) toast(error.message);
     } finally { cloudSaving = false; updateConnection(); }
-    if (restoreOnlineCopy) {
-      lastLocalChange = 0;
-      await pullOnlineState({ force: true });
-      renderAll();
-    }
+    if (behind) await pullOnlineState({ force: true });
   }
 
   async function pullOnlineState({ initial = false, force = false } = {}) {
-    if (!navigator.onLine || cloudSaving || (!initial && !force && Date.now() - lastLocalChange < 2000)) return;
+    if (signedOut || (!navigator.onLine && !initial) || cloudSaving || (!initial && !force && Date.now() - lastLocalChange < 2000)) return;
+    if (pendingSave && !force && !initial) return pushOnlineState();
+    const asked = baseVersion;
     try {
-      const response = await fetch('/api/state', { cache: 'no-store' });
+      const response = await fetch(`/api/state?since=${cloudRevision}`, { cache: 'no-store' });
+      if (directLogin && response.status === 401) return lockLedger();
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Online ledger unavailable');
+      // A save finished while this was loading, so this copy is already old.
+      if (asked !== baseVersion) return pullOnlineState({ force: true });
+      const user = String(result.user || '');
+      if (directLogin && currentUserEmail && currentUserEmail !== user) return lockLedger();
+      const newUser = user !== currentUserEmail;
       currentUserRole = result.role === 'admin' ? 'admin' : 'operator';
-      currentUserEmail = String(result.user || '');
+      currentUserEmail = user;
       $('#ownerPanel').hidden = !result.owner;
-      $('#userList').innerHTML = (result.users || []).map(user => `<p>${escapeHtml(user.email)} · ${escapeHtml(user.role)}</p>`).join('');
+      $('#newRoute').hidden = !result.owner;
+      $('#routePermission').hidden = !!result.owner;
+      $('#moveLedger').hidden = result.storage !== 'row';
+      $('#settingsAccount').textContent = 'Signed in as ' + currentUserEmail + (result.owner ? ' · Owner' : '');
+      $('#userList').innerHTML = (result.users || []).map(user => `<p>${escapeHtml(user.email)} · ${escapeHtml(user.role)}${setupEnabled ? ` <button class="text-btn" type="button" data-invite="${escapeHtml(user.email)}">Setup link</button>` : ''}</p>`).join('');
       if (JSON.stringify(extraRoutes) !== JSON.stringify(result.routes || [])) {
         extraRoutes = result.routes || [];
-        localStorage.setItem('aadyaRoutes', JSON.stringify(extraRoutes));
+        writeLocal('aadyaRoutes', extraRoutes);
         renderRouteSelects();
       }
       applyRoleUi();
-      if (result.state && (force || Number(result.revision || 0) > cloudRevision)) {
-        state = { ...defaultState(), ...result.state, settings: { ...defaultState().settings, ...result.state.settings } };
+      const changed = !!(result.state || result.changes?.length);
+      if (changed || newUser) {
+        // Unsaved work belongs to the person who entered it, even on a shared device.
+        const unsaved = newUser ? readLocal(unsavedKey(user)) || [] : unsavedChanges();
+        if (result.state) base = { ...Sync.emptyLedger(), ...result.state };
+        else if (result.changes) Sync.patch(base, result.changes);
         cloudRevision = Number(result.revision || 0);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        if (!initial) { renderAll(); toast('Updated with changes from another device.'); }
-      } else if (!result.state && initial && localStorage.getItem(STORAGE_KEY)) {
-        await pushOnlineState();
+        baseVersion += 1;
+        rebuild(unsaved);
+        keepBase(); keepUnsaved();
+        if (!initial) {
+          renderAll({ background: true });
+          if (changed) toast('Updated with changes from another device.');
+        }
       }
-      cloudStatus = 'Saved online · shared';
+      if (result.state === null && initial && !pendingSave) {
+        // A new farm. A ledger already on this device becomes the first online copy.
+        const old = readLocal(OLD_KEY);
+        if (old?.settings && Array.isArray(old.customers)) { state = withDefaults(old); pendingSave = true; }
+      }
+      if (result.state) writeLocal(OLD_KEY, null); // Replaced by the copy kept above.
+      if (result.owner && result.complaintAlert?.date === farmToday() && result.complaintAlert.id !== lastComplaint) {
+        lastComplaint = result.complaintAlert.id;
+        toast('New milk complaint. Open Dashboard → New feedback to call the customer.');
+      }
+      cloudStatus = pendingSave ? 'Saving online…' : 'Saved online · shared';
+      if (pendingSave) { clearTimeout(cloudSaveTimer); cloudSaveTimer = setTimeout(pushOnlineState, 250); }
     } catch (error) {
+      if (initial && directLogin) throw error;
       console.warn(error); cloudStatus = navigator.onLine ? 'Could not reach online ledger' : 'Offline · local copy safe';
       if (initial || isAdmin()) { currentUserRole = 'operator'; applyRoleUi(); }
     }
     updateConnection();
+  }
+
+  // Restore and erase replace the ledger for everyone, so they need a connection
+  // and are refused if somebody else has just saved.
+  async function replaceLedger(next, message) {
+    if (!navigator.onLine) return toast('Connect to the internet first. This changes the ledger for everyone.');
+    if (cloudSaving) return toast('Wait for the current save to finish, then try again.');
+    clearTimeout(cloudSaveTimer);
+    cloudSaving = true;
+    let failed;
+    try {
+      const result = await sendToLedger({ action: 'replace', state: next, revision: cloudRevision });
+      if (!result) return;
+      base = Sync.emptyLedger(); // The next read brings back exactly what was saved.
+      cloudRevision = 0;
+      baseVersion += 1;
+      rebuild([]);
+      keepUnsaved([]);
+    } catch (error) { failed = error; }
+    finally { cloudSaving = false; }
+    await pullOnlineState({ force: true });
+    toast(failed ? failed.message : message);
   }
 
   function toast(message) {
@@ -196,7 +372,7 @@
 
   function customerById(id) { return state.customers.find(customer => customer.id === id); }
   function customerLabelById(id) { return Core.customerLabel(customerById(id)); }
-  let extraRoutes = hasDOM ? JSON.parse(localStorage.getItem('aadyaRoutes') || '[]') : [];
+  let extraRoutes = [];
   function routeIds() { return ['route1', 'route2', ...extraRoutes.map(route => route.id)]; }
   function customerRouteId(customer) { return customer?.routeId || 'route1'; }
   function routeDetails(routeId) {
@@ -316,6 +492,76 @@
     return [...ids].flatMap(id => Core.routeCustomers(state, id));
   }
 
+  function startStopDrag(event, rows, move) {
+    const grip = event.target.closest('.stop-grip');
+    if (!grip || !event.isPrimary || event.button !== 0 || rows.children.length < 2 || rows.classList.contains('dragging')) return;
+    event.preventDefault();
+    const line = grip.closest('.stop-line');
+    const lines = [...rows.children];
+    const from = lines.indexOf(line);
+    const bounds = lines.map(item => item.getBoundingClientRect());
+    const height = bounds[from].height;
+    const startScroll = rows.scrollTop;
+    const startTop = rows.getBoundingClientRect().top;
+    const pointer = event.pointerId;
+    let y = event.clientY;
+    let target = from;
+    let frame;
+    grip.setPointerCapture(pointer);
+    rows.classList.add('dragging');
+    line.classList.add('lifted');
+
+    function position() {
+      const offset = rows.scrollTop - startScroll + startTop - rows.getBoundingClientRect().top;
+      const dy = Math.max(bounds[0].top - bounds[from].top,
+        Math.min(bounds.at(-1).bottom - bounds[from].bottom, y - event.clientY + offset));
+      const pointerY = y + offset;
+      line.style.transform = `translateY(${dy}px)`;
+      const hovered = bounds.findIndex(box => pointerY < box.bottom);
+      const next = hovered === -1 ? lines.length - 1 : hovered;
+      if (next === target) return;
+      target = next;
+      lines.forEach((item, index) => {
+        if (index === from) return;
+        const shift = index > from && index <= target ? -height : index < from && index >= target ? height : 0;
+        item.style.transform = `translateY(${shift}px)`;
+      });
+      line.querySelector('input').value = target + 1;
+    }
+    function scroll() {
+      if (!line.isConnected) return finish(false);
+      const box = rows.getBoundingClientRect();
+      const top = Math.max(0, box.top), bottom = Math.min(innerHeight, box.bottom);
+      const speed = y < top + 36 ? y - top - 36 : y > bottom - 36 ? y - bottom + 36 : 0;
+      if (speed && Math.abs(y - event.clientY) > 4) {
+        rows.scrollTop += Math.max(-14, Math.min(14, speed / 3));
+        position();
+      }
+      frame = requestAnimationFrame(scroll);
+    }
+    function finish(commit) {
+      cancelAnimationFrame(frame);
+      grip.onpointermove = grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = null;
+      document.removeEventListener('keydown', escape);
+      if (grip.hasPointerCapture(pointer)) grip.releasePointerCapture(pointer);
+      rows.classList.remove('dragging');
+      line.classList.remove('lifted');
+      lines.forEach(item => { item.style.transform = ''; });
+      line.querySelector('input').value = from + 1;
+      if (commit && line.isConnected) move(line, target);
+    }
+    function escape(key) { if (key.key === 'Escape') finish(false); }
+    document.addEventListener('keydown', escape);
+    grip.onpointermove = e => {
+      if (e.pointerId === pointer) { y = e.clientY; position(); }
+    };
+    grip.onpointerup = e => {
+      if (e.pointerId === pointer) { y = e.clientY; position(); finish(true); }
+    };
+    grip.onpointercancel = grip.onlostpointercapture = e => { if (e.pointerId === pointer) finish(false); };
+    frame = requestAnimationFrame(scroll);
+  }
+
   let stopDraft = null;
   function renderStopOrder() {
     if (!isAdmin()) return;
@@ -334,6 +580,7 @@
       const customer = byId.get(id);
       const label = escapeHtml(Core.customerLabel(customer));
       return `<div class="stop-line">
+        <span class="stop-grip" title="Drag to reorder" aria-hidden="true">⠿</span>
         <input type="number" min="1" max="${ids.length}" value="${i + 1}" aria-label="Position for ${label}">
         <div><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.address || customer.phone || '')}</small></div>
         <button type="button" data-step="-1" aria-label="Move ${label} up" ${i === 0 ? 'disabled' : ''}>↑</button>
@@ -352,6 +599,7 @@
       renderStopOrder();
       rows.children[target].scrollIntoView({ block: 'nearest' });
     }
+    rows.onpointerdown = event => startStopDrag(event, rows, move);
     rows.onclick = event => {
       const button = event.target.closest('[data-step]');
       if (!button) return;
@@ -529,10 +777,79 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       form.reset();
+      if (action === 'route' && result.routes) {
+        extraRoutes = result.routes;
+        if (!directLogin) localStorage.setItem('aadyaRoutes', JSON.stringify(extraRoutes));
+        renderRouteSelects();
+        if (!stopDraft) {
+          $('#orderRoute').value = extraRoutes.at(-1).id;
+          renderStopOrder();
+        }
+        return toast('Route added. Assign customers from Customers.');
+      }
       await pullOnlineState();
+      if (setupEnabled && action === 'user') return await sendInvitation(values.email);
       toast(action === 'user' ? 'User added.' : 'Route added.');
     } catch (error) { toast(error.message); }
     finally { button.disabled = false; }
+  }
+
+  async function postMove(run) {
+    const response = await fetch('/api/state/move', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run }) });
+    const report = await response.json();
+    if (!response.ok) throw new Error(report.error);
+    return report;
+  }
+
+  async function moveLedger() {
+    const button = $('#moveLedger button'), status = $('#moveStatus');
+    if (pendingSave || cloudSaving) return toast('Wait for your changes to save first.');
+    button.disabled = true;
+    try {
+      status.textContent = 'Checking the ledger…';
+      let report = await postMove(false);
+      if (report.status === 'no-tables') { status.textContent = 'First run the database migration 0003 described in docs/deployment.md.'; return; }
+      if (report.status === 'ready') {
+        const { counts, due, repairs } = report;
+        const summary = `${counts.customers} customers, ${counts.entries} deliveries and ${counts.payments} payments. Total owed by customers: ${money(due)}.`;
+        if (!await showConfirm('Move the ledger to the new storage?', `${summary}${repairs.length ? ` ${repairs.length} item(s) need a small repair and will be kept.` : ''} Every record is checked before the switch. The old copy is kept.`)) { status.textContent = ''; return; }
+        status.textContent = 'Moving. Keep this page open…';
+        report = await postMove(true);
+      }
+      const messages = { moved: 'Done. Every record and balance matched.', 'already-moved': 'The ledger has already been moved.',
+        changed: 'Somebody saved a change during the move, so nothing was switched. Try again.',
+        mismatch: `Stopped: the copy did not match, so nothing was switched. ${(report.problems || []).slice(0, 3).join('; ')}` };
+      status.textContent = messages[report.status] || 'The move did not finish.';
+      if (report.status === 'moved') { toast(messages.moved); await pullOnlineState({ force: true }); }
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  }
+
+  async function showHistory() {
+    const list = $('#historyList');
+    list.textContent = 'Loading…';
+    try {
+      const response = await fetch('/api/state/history', { cache: 'no-store' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      list.replaceChildren();
+      if (!result.available) list.textContent = 'History starts after the ledger is moved to the new storage.';
+      else if (!result.changes.length) list.textContent = 'No changes recorded yet.';
+      for (const change of result.changes) {
+        const row = document.createElement('div'), title = document.createElement('strong'), note = document.createElement('small');
+        row.className = 'agent-row';
+        const action = change.before === null ? 'Added' : change.after === null ? 'Deleted' : 'Changed';
+        const isRow = !['settings', 'invoiceNumbers', 'ledger'].includes(change.collection);
+        title.textContent = change.collection === 'ledger' ? 'Ledger restored or erased' : isRow
+          ? `${action} · ${describeChange({ collection: change.collection, id: change.recordId, after: change.after, current: change.before })}`
+          : `${action} · ${change.collection === 'settings' ? 'Setting' : 'Bill number'} ${change.recordId}`;
+        const edits = isRow && change.before && change.after ? Object.keys(change.after).filter(key => !Sync.same(change.before[key], change.after[key]))
+          .map(key => `${key}: ${change.before[key] ?? '—'} → ${change.after[key] ?? '—'}`).join(', ') : '';
+        note.textContent = `${new Date(change.changedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST · ${change.changedBy}${edits ? ` · ${edits}` : ''}`;
+        row.append(title, note);
+        list.append(row);
+      }
+    } catch (error) { list.textContent = error.message; }
   }
 
   function renderDailyCustomers() {
@@ -574,7 +891,7 @@
 
   async function renderDashboard() {
     if (!isAdmin() || activeView !== 'dashboard') return;
-    const month = $('#dashboardMonth')?.value || currentMonth();
+    const month = $('#dashboardMonth')?.value || farmToday().slice(0, 7);
     const key = `${currentUserEmail}:${cloudRevision}:${month}`;
     if (key === dashboardKey) return;
     dashboardKey = key;
@@ -602,6 +919,7 @@
         renderCustomerSelects(); seedFormDates();
       }
       paintDashboard(report);
+      if ($('#feedbackList')) paintAgent(report);
       panel.hidden = false;
       status.hidden = true;
     } catch (error) {
@@ -610,6 +928,52 @@
       dashboardKey = '';
       status.textContent = 'Could not load the online dashboard. Select Dashboard to retry.';
     }
+  }
+
+  function paintAgent(report) {
+    const { feedbacks = [], activePauses = [], referrals = [], agentLogs = [], feedbackCounts = {} } = report;
+    const month = monthLabel(report.month);
+    const complaints = feedbackCounts.COMPLAINT || 0;
+    $('#pauseTotal').textContent = report.pausesToday || 0;
+    $('#pausePeriod').textContent = `${report.pausesThisMonth || 0} in ${month}`;
+    $('#feedbackTotal').textContent = complaints + (feedbackCounts.HAPPY || 0);
+    $('#feedbackPeriod').textContent = `${month} · ${complaints} complaints · ${feedbackCounts.HAPPY || 0} happy`;
+    $('#feedbackPeriod').classList.toggle('needs-attention', complaints > 0);
+    $('#leadTotal').textContent = referrals.length;
+    function list(selector, items, empty, describe) {
+      const container = $(selector);
+      container.replaceChildren();
+      if (!items.length) container.textContent = empty;
+      for (const item of items) {
+        const [name, detail, flag, phone] = describe(item);
+        const row = document.createElement('div');
+        row.className = 'agent-row' + (flag ? ' needs-attention' : '');
+        const title = document.createElement('strong');
+        title.textContent = name;
+        const note = document.createElement('small');
+        note.textContent = detail;
+        row.append(title, note);
+        if (/^\d{10}$/.test(phone)) {
+          const call = document.createElement('a');
+          call.className = 'btn ghost';
+          call.href = 'tel:+91' + phone;
+          call.textContent = 'Call';
+          call.setAttribute('aria-label', 'Call ' + name);
+          row.append(call);
+        }
+        container.append(row);
+      }
+    }
+    list('#todayPauses', activePauses, 'No active pauses today.', p =>
+      [p.customerLabel, `Through ${dateLabel(p.endDate)} · ${p.notes || 'No milk'}`]);
+    list('#feedbackList', feedbacks, 'No feedback this month.', f =>
+      [`${f.rating}/5 · ${f.customerLabel}`, `${dateLabel(f.date)} · ${f.comment || f.status}`, f.status === 'COMPLAINT', f.status === 'COMPLAINT' ? f.phone : '']);
+    list('#leadList', referrals, 'No open leads.', lead =>
+      [lead.friendName, `${lead.area} · ${lead.friendPhone}`, false, lead.friendPhone]);
+    list('#agentLogList', agentLogs, 'No agent activity yet.', log => [
+      `${log.status} · ${log.intent} · ${log.phone || 'Unknown caller'}`,
+      `${new Date(log.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST · ${log.type} · ${log.inputText} → ${log.result}`,
+      log.status === 'FAILED']);
   }
 
   function paintDashboard({ month, due, milk, activeCustomers, payments, pendingBottles, pendingCustomers, sampleVisible, latest }) {
@@ -639,8 +1003,8 @@
       const route = routeDetails(customerRouteId(customer));
       const pause = Core.activeSupplyPause(state, customer.id, todayISO());
       const pending = pendingBottleEntries(customer.id).length;
-      const deleteButton = isAdmin() ? `<button class="icon-btn danger" data-delete-customer="${customer.id}" aria-label="Delete ${escapeHtml(Core.customerLabel(customer))}">Delete</button>` : '';
-      return `<article class="customer-row"><div><div class="customer-title-line"><h4>${escapeHtml(Core.customerLabel(customer))}</h4><span class="route-chip">${escapeHtml(route.name)}</span>${pause ? '<span class="pause-chip">No milk today</span>' : ''}</div><p>${escapeHtml(customer.phone || 'No WhatsApp number')}${route.partner ? ` · ${escapeHtml(route.partner)}` : ''}</p><div class="customer-stats"><span>This month<b>${number(totals.milkLitres)} L</b></span><span>Amount due<b>${money(totals.due)}</b></span><span>Bottles pending<b>${pending}</b></span></div></div><div class="row-actions">${customer.phone ? `<button class="icon-btn whatsapp-action" data-whatsapp-customer="${customer.id}" aria-label="Open WhatsApp for ${escapeHtml(Core.customerLabel(customer))}">WhatsApp</button>` : ''}<button class="icon-btn" data-edit-customer="${customer.id}" aria-label="Edit ${escapeHtml(Core.customerLabel(customer))}">Edit</button><button class="icon-btn" data-invoice-customer="${customer.id}" aria-label="Invoice for ${escapeHtml(Core.customerLabel(customer))}">Bill</button>${deleteButton}</div></article>`;
+      const deleteButton = isAdmin() ? `<button class="icon-btn danger" data-delete-customer="${escapeHtml(customer.id)}" aria-label="Delete ${escapeHtml(Core.customerLabel(customer))}">Delete</button>` : '';
+      return `<article class="customer-row"><div><div class="customer-title-line"><h4>${escapeHtml(Core.customerLabel(customer))}</h4><span class="route-chip">${escapeHtml(route.name)}</span>${pause ? '<span class="pause-chip">No milk today</span>' : ''}</div><p>${escapeHtml(customer.phone || 'No WhatsApp number')}${route.partner ? ` · ${escapeHtml(route.partner)}` : ''}</p><div class="customer-stats"><span>This month<b>${number(totals.milkLitres)} L</b></span><span>Amount due<b>${money(totals.due)}</b></span><span>Bottles pending<b>${pending}</b></span></div></div><div class="row-actions">${customer.phone ? `<button class="icon-btn whatsapp-action" data-whatsapp-customer="${escapeHtml(customer.id)}" aria-label="Open WhatsApp for ${escapeHtml(Core.customerLabel(customer))}">WhatsApp</button>` : ''}<button class="icon-btn" data-edit-customer="${escapeHtml(customer.id)}" aria-label="Edit ${escapeHtml(Core.customerLabel(customer))}">Edit</button><button class="icon-btn" data-invoice-customer="${escapeHtml(customer.id)}" aria-label="Invoice for ${escapeHtml(Core.customerLabel(customer))}">Bill</button>${deleteButton}</div></article>`;
     }).join('') : '<div class="empty">No customers match your search.</div>';
   }
 
@@ -753,7 +1117,7 @@
     $('#ledgerRows').innerHTML = rows.length ? rows.map(entry => {
       const isMilk = String(entry.item).toLowerCase() === 'milk';
       const bottle = !isMilk || typeof entry.bottleReturned === 'undefined' ? '<span class="bottle-status neutral">—</span>' : entry.bottleReturned === false ? '<span class="bottle-status pending">Pending</span>' : '<span class="bottle-status returned">Returned</span>';
-      return `<tr><td>${dateLabel(entry.date)}</td><td>${escapeHtml(customerLabelById(entry.customerId))}</td><td class="note-cell"><strong>${escapeHtml(entry.item)}</strong>${entry.notes ? `<br><small>${escapeHtml(entry.notes)}</small>` : ''}</td><td>${number(entry.quantity)} ${escapeHtml(entry.unit)}</td><td>${money(entry.rate)}</td><td><strong>${money(entry.amount)}</strong></td><td>${bottle}</td><td><button class="icon-btn danger" data-delete-entry="${entry.id}" aria-label="Delete entry">×</button></td></tr>`;
+      return `<tr><td>${dateLabel(entry.date)}</td><td>${escapeHtml(customerLabelById(entry.customerId))}</td><td class="note-cell"><strong>${escapeHtml(entry.item)}</strong>${entry.notes ? `<br><small>${escapeHtml(entry.notes)}</small>` : ''}</td><td>${number(entry.quantity)} ${escapeHtml(entry.unit)}</td><td>${money(entry.rate)}</td><td><strong>${money(entry.amount)}</strong></td><td>${bottle}</td><td><button class="icon-btn danger" data-delete-entry="${escapeHtml(entry.id)}" aria-label="Delete entry">×</button></td></tr>`;
     }).join('') : '<tr><td colspan="8"><div class="empty">No entries for this selection.</div></td></tr>';
     renderBottleReturns();
     renderPayments();
@@ -864,7 +1228,7 @@
 
   function renderSendQueue(month) {
     const ready = state.customers.map(customer => ({ customer, model: invoiceModel(customer.id, month) })).filter(item => item.model.charges > 0);
-    $('#sendQueue').innerHTML = ready.length ? ready.map(({ customer, model }) => `<div class="queue-row"><div><strong>${escapeHtml(Core.customerLabel(customer))}</strong><small>${escapeHtml(customer.phone || 'Choose the WhatsApp contact when sharing')} · ${model.rows.length} delivery rows</small></div><span class="queue-due">${money(model.due)}</span><button class="btn whatsapp" type="button" data-share-customer="${customer.id}">Share image</button></div>`).join('') : '<div class="empty">No customers have entries for this month.</div>';
+    $('#sendQueue').innerHTML = ready.length ? ready.map(({ customer, model }) => `<div class="queue-row"><div><strong>${escapeHtml(Core.customerLabel(customer))}</strong><small>${escapeHtml(customer.phone || 'Choose the WhatsApp contact when sharing')} · ${model.rows.length} delivery rows</small></div><span class="queue-due">${money(model.due)}</span><button class="btn whatsapp" type="button" data-share-customer="${escapeHtml(customer.id)}">Share image</button></div>`).join('') : '<div class="empty">No customers have entries for this month.</div>';
   }
 
   function periodInvoiceNumber(customerId, start, end) {
@@ -1050,10 +1414,14 @@
     $('#qrPreviewWrap span').hidden = !!state.settings.paymentQr;
   }
 
-  function renderAll() {
+  // In the background, leave a form alone while somebody is filling it in.
+  function renderAll({ background = false } = {}) {
+    const ticking = background && $('#dailyCustomerRows [name="selected"]:checked');
+    const delivering = background && ride && $('#deliver') &&
+      Core.rideStops(state, ride.route, ride.date).some(stop => stop.customer.id === ride.id && !stop.done);
     renderRouteSelects();
     renderStopOrder();
-    renderRide();
+    if (!delivering) renderRide();
     renderCustomerSelects();
     renderFarmerSelects();
     seedFormDates();
@@ -1065,7 +1433,7 @@
     renderSettings();
     if (activeView === 'invoices') renderInvoiceArea();
     renderBatchBills();
-    renderDailyCustomers();
+    if (!ticking) renderDailyCustomers();
   }
 
   function saveCustomer(form) {
@@ -1287,9 +1655,8 @@
     try {
       const parsed = JSON.parse(await file.text());
       if (!parsed.settings || !Array.isArray(parsed.customers) || !Array.isArray(parsed.entries)) throw new Error('Invalid backup');
-      if (!await showConfirm('Restore backup?', 'Current data on this device will be replaced.')) return;
-      state = { ...defaultState(), ...parsed, settings: { ...defaultState().settings, ...parsed.settings } };
-      saveState(); renderAll(); toast('Backup restored.');
+      if (!await showConfirm('Restore backup for everyone?', 'This replaces the online ledger on every device with this backup file. Anything recorded since the backup will be gone. Download a backup of the current ledger first.')) return;
+      await replaceLedger(parsed, 'Backup restored for everyone.');
     } catch (error) { toast('That file is not a valid Aadya Ledger backup.'); }
   }
 
@@ -1611,7 +1978,7 @@
   }
 
   function installEventHandlers() {
-    $$('.nav-item').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
+    $$('.nav-item[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
     $('#bulkForm').addEventListener('submit', event => { event.preventDefault(); addBulkEntries(event.currentTarget); updateBulkPreview(event.currentTarget); });
     ['input', 'change'].forEach(type => $('#bulkForm').addEventListener(type, () => updateBulkPreview($('#bulkForm'))));
     $('#customerForm').addEventListener('submit', event => { event.preventDefault(); saveCustomer(event.currentTarget); });
@@ -1725,13 +2092,16 @@
       if (button.dataset.action === 'copy-bulk-reminder') await copyBulkReminder();
       if (button.dataset.action === 'whatsapp-text') { const model = invoiceModel($('#invoiceCustomer').value, $('#invoiceMonth').value); openWhatsApp(model.customer.phone, $('#invoiceMessage').value); }
       if (button.dataset.action === 'print-invoice') { document.body.classList.remove('printing-slips'); renderInvoiceArea(); window.print(); }
-      if (button.dataset.action === 'clear-all' && requireAdmin() && await showConfirm('Erase all local data?', 'Download a backup first if you may need these records again.')) { state = defaultState(); state.sampleVisible = false; saveState(); renderAll(); toast('Local data erased.'); }
+      if (button.dataset.action === 'clear-all' && requireAdmin() && await showConfirm('Erase the ledger for everyone?', 'This erases all customers, deliveries, payments and settings from the online ledger, on every device. Download a backup first.')) await replaceLedger({ ...Sync.emptyLedger(), sampleVisible: false }, 'The ledger was erased for everyone.');
+      if (button.dataset.action === 'dismiss-sync') { $('#syncNotice').hidden = true; $('#syncNotice ul').replaceChildren(); }
+      if (button.dataset.action === 'move-ledger') await moveLedger();
+      if (button.dataset.action === 'show-history') await showHistory();
     });
-    window.addEventListener('online', () => { updateConnection(); pushOnlineState(); }); window.addEventListener('offline', updateConnection);
+    window.addEventListener('online', () => { updateConnection(); if (pendingSave) pushOnlineState(); else pullOnlineState(); }); window.addEventListener('offline', updateConnection);
     window.addEventListener('afterprint', () => document.body.classList.remove('printing-slips'));
   }
 
-  function updateConnection() { const pill = $('#connectionPill'); if (pill) pill.lastChild.textContent = ` ${navigator.onLine ? cloudStatus : 'Offline · local copy safe'}`; }
+  function updateConnection() { const pill = $('#connectionPill'); if (pill) pill.lastChild.textContent = ` ${navigator.onLine ? cloudStatus : directLogin ? 'Offline · keep this tab open' : 'Offline · local copy safe'}`; }
 
   function registerWebMcp() {
     const context = document.modelContext; if (!context?.registerTool) return;
@@ -1745,7 +2115,60 @@
 
   async function init() {
     if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(registrations => registrations.forEach(registration => registration.unregister())).catch(console.warn);
+    const config = await fetch('/api/auth', { cache: 'no-store' });
+    if (!config.ok) throw new Error('Cannot check sign-in');
+    const options = await config.json();
+    directLogin = options.direct;
+    setupEnabled = directLogin || options.setup;
+    if (setupEnabled) {
+      $('#userList').onclick = event => {
+        const button = event.target.closest('[data-invite]');
+        if (button) sendInvitation(button.dataset.invite);
+      };
+      $('[data-create="user"] button').textContent = 'Add user and create setup link';
+      $('#closeLink').onclick = () => $('#setupDialog').close();
+      $('#setupDialog').onclose = () => { $('#inviteLink').value = ''; };
+      $('#copyLink').onclick = async () => {
+        const link = $('#inviteLink');
+        try { await navigator.clipboard.writeText(link.value); toast('Setup link copied.'); }
+        catch { link.select(); }
+      };
+    }
+    if (options.setup) {
+      const setup = async () => {
+        try { location.replace((await authAction('setup')).url); }
+        catch (error) { toast(error.message); }
+      };
+      $('#passwordSetup').hidden = false;
+      $('#passwordSetup').onclick = setup;
+      if (new URLSearchParams(location.search).get('setup') === '1') {
+        history.replaceState(null, '', location.pathname);
+        await setup();
+      }
+    }
+    if (directLogin === false) {
+      loadLocal();
+      extraRoutes = JSON.parse(localStorage.getItem('aadyaRoutes') || '[]');
+    } else if (directLogin === true) {
+      $('#logout').hidden = false;
+      $('#logout').onclick = async () => {
+        if (pendingSave || cloudSaving) return toast('Wait for your changes to save before signing out.');
+        try {
+          await authAction('logout');
+          try { localStorage.setItem('aadyaLogout', String(Date.now())); } catch { /* Storage may be disabled. */ }
+          lockLedger();
+        } catch (error) { toast(error.message); }
+      };
+      window.addEventListener('storage', event => { if (event.key === 'aadyaLogout') lockLedger(); });
+      window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+      window.addEventListener('beforeunload', event => {
+        if (!signedOut && (pendingSave || cloudSaving)) { event.preventDefault(); event.returnValue = true; }
+      });
+    } else throw new Error('Unknown login configuration');
     await pullOnlineState({ initial: true });
+    if (signedOut) return;
+    $('#authStatus').hidden = true;
+    $('.app-shell').hidden = false;
     applyRoleUi();
     renderCustomerSelects(); seedFormDates(); installEventHandlers(); renderAll(); updateBulkPreview($('#bulkForm')); updateConnection(); registerWebMcp();
     setInterval(() => pullOnlineState(), 20000);
@@ -1753,5 +2176,8 @@
 
   if (!hasDOM && typeof module !== 'undefined') module.exports = { calculateAmount, getBulkDates, monthRange, aggregateInvoiceRows, defaultState, invoiceModel, invoiceHtml, compactBillHtml, wrapBillText, makeInvoiceImage, makeInvoicePdf, makeCompactBillsPdf,
     setStateForTest: value => { state = value; }, getStateForTest: () => state };
-  if (hasDOM) init();
+  if (hasDOM) init().catch(() => {
+    $('#authStatus').hidden = false;
+    $('#authStatus').textContent = 'Unable to open the ledger. Check your connection and reload.';
+  });
 })();

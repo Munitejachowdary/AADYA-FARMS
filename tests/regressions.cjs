@@ -47,8 +47,8 @@ test('invoice image draws the address separately and wraps without dropping the 
 });
 
 test('restricted roles cannot read the dashboard page or report, even with an explicit URL', async () => {
-  const { dashboardResponse } = await import('../app/api/dashboard/report.js');
-  const { normalizeRole, getRoleForEmail } = await import('../app/api/state/access.js');
+  const { dashboardResponse } = await import('../server/dashboard/report.js');
+  const { normalizeRole, getRoleForEmail } = await import('../server/auth/access.js');
   assert.equal(normalizeRole('editor'), 'operator');
   assert.equal(getRoleForEmail('constructor'), null);
   const query = new URLSearchParams('month=2026-09&panel=1&role=admin');
@@ -63,7 +63,7 @@ test('restricted roles cannot read the dashboard page or report, even with an ex
 });
 
 test('only an Admin receives the dashboard; reports respect billing month, units and bottle returns', async () => {
-  const { dashboardResponse } = await import('../app/api/dashboard/report.js');
+  const { dashboardResponse } = await import('../server/dashboard/report.js');
   const data = fixture();
   data.entries[0].bottleReturned = false; // Previous-month bottle still outstanding.
   data.entries[1].bottleReturned = false;
@@ -246,7 +246,7 @@ test('invalid farmer records do not mutate data and individual mistakes can be d
 });
 
 test('all current accounts are admins and unknown accounts are rejected', async () => {
-  const { getRoleForEmail } = await import('../app/api/state/access.js');
+  const { getRoleForEmail } = await import('../server/auth/access.js');
   assert.equal(getRoleForEmail('aadyafarms08@gmail.com'), 'admin');
   assert.equal(getRoleForEmail('muniteja@mcsquared.ai'), 'admin');
   assert.equal(getRoleForEmail(' MUNITEJACHOWDARY@GMAIL.COM '), 'admin');
@@ -254,44 +254,24 @@ test('all current accounts are admins and unknown accounts are rejected', async 
   assert.equal(getRoleForEmail('unknown@example.com'), null);
 });
 
-test('operator saves may add and edit profiles but cannot delete customer or farmer profiles', async () => {
-  const { operatorMutationError } = await import('../app/api/state/access.js');
-  const before = { version: 1, settings: { businessName: 'Aadya Farms' }, customers: [{ id: 'c1', name: 'Muni' }], entries: [], payments: [], supplyPauses: [], farmers: [{ id: 'f1', name: 'Raju' }], farmerCollections: [], farmerPayments: [], invoiceNumbers: {}, sampleVisible: false };
-  const allowed = structuredClone(before);
-  allowed.customers[0].name = 'Muni updated';
-  allowed.customers.push({ id: 'c2', name: 'Sita' });
-  allowed.farmers.push({ id: 'f2', name: 'Lakshmi' });
-  assert.equal(operatorMutationError(before, allowed), null);
-
-  const missingCustomer = structuredClone(allowed);
-  missingCustomer.customers = missingCustomer.customers.filter(row => row.id !== 'c1');
-  assert.match(operatorMutationError(before, missingCustomer), /cannot delete customer/i);
-
-  const missingFarmer = structuredClone(allowed);
-  missingFarmer.farmers = missingFarmer.farmers.filter(row => row.id !== 'f1');
-  assert.match(operatorMutationError(before, missingFarmer), /cannot delete farmer/i);
-});
-
-test('operator saves allow one incorrect record deletion but block bulk deletion and settings changes', async () => {
-  const { operatorMutationError } = await import('../app/api/state/access.js');
-  const before = { version: 1, settings: { businessName: 'Aadya Farms', defaultMilkRate: 80 }, customers: [{ id: 'c1' }], entries: [{ id: 'e1' }, { id: 'e2' }], payments: [{ id: 'p1' }], supplyPauses: [], farmers: [{ id: 'f1' }], farmerCollections: [{ id: 'fc1' }], farmerPayments: [{ id: 'fp1' }], invoiceNumbers: {}, sampleVisible: false };
-
-  const oneDeletion = structuredClone(before);
-  oneDeletion.entries = oneDeletion.entries.filter(row => row.id !== 'e1');
-  assert.equal(operatorMutationError(before, oneDeletion), null);
-
-  const twoDeletions = structuredClone(before);
-  twoDeletions.entries = [];
-  assert.match(operatorMutationError(before, twoDeletions), /only one individual record/i);
-
-  const settingsChange = structuredClone(before);
-  settingsChange.settings.defaultMilkRate = 90;
-  assert.match(operatorMutationError(before, settingsChange), /only an admin/i);
+test('operators may add and edit profiles but cannot delete them, change settings or delete in bulk', async () => {
+  const { operatorChangeError } = await import('../server/auth/access.js');
+  const row = { id: 'x' };
+  for (const collection of ['customers', 'farmers', 'entries', 'payments', 'supplyPauses', 'farmerCollections', 'farmerPayments']) {
+    assert.equal(operatorChangeError({ collection, id: 'x', before: null, after: row }, 0), null);
+    assert.equal(operatorChangeError({ collection, id: 'x', before: row, after: { ...row, name: 'New' } }, 0), null);
+  }
+  assert.match(operatorChangeError({ collection: 'customers', after: null }, 1), /cannot delete customer/i);
+  assert.match(operatorChangeError({ collection: 'farmers', after: null }, 1), /cannot delete farmer/i);
+  assert.equal(operatorChangeError({ collection: 'entries', after: null }, 1), null);
+  assert.match(operatorChangeError({ collection: 'entries', after: null }, 2), /only one individual record/i);
+  assert.match(operatorChangeError({ collection: 'settings', id: 'defaultMilkRate', after: 90 }, 0), /only an admin/i);
+  assert.match(operatorChangeError({ collection: 'settings', id: 'stopOrders', after: {} }, 0), /only an admin/i);
 });
 
 test('owner and existing admins are distinct and directory roles extend built-in access', async () => {
-  const { OWNER, getRoleForEmail } = await import('../app/api/state/access.js');
-  assert.equal(OWNER, 'aadyafarms08a@gmail.com');
+  const { OWNER, getRoleForEmail } = await import('../server/auth/access.js');
+  assert.equal(OWNER, 'aadyafarms08@gmail.com');
   assert.equal(getRoleForEmail(OWNER), 'admin');
   const users = [{ email: 'new@example.com', role: 'operator' }, { email: 'admin@example.com', role: 'admin' }];
   assert.equal(getRoleForEmail(' NEW@example.com ', users), 'operator');
@@ -344,10 +324,4 @@ test('delivery order is route-specific, skips pauses and appends new customers',
   const ride = day => core.rideStops(data, 'route1', day).map(stop => stop.customer.id);
   assert.deepEqual(ride(date), ['a', 'c']);
   assert.deepEqual(ride('2026-09-03'), ['z', 'a', 'c']);
-});
-
-test('operators cannot change saved delivery order', async () => {
-  const { operatorMutationError } = await import('../app/api/state/access.js');
-  const data = { ...fixture(), settings: { stopOrders: { route1: ['a'] } } };
-  assert.ok(operatorMutationError(data, { ...data, settings: { stopOrders: {} } }));
 });
