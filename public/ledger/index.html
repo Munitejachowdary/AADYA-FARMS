@@ -309,9 +309,11 @@
         <section class="panel" id="ownerPanel" hidden>
           <div class="panel-head"><h3>Users</h3></div>
           <div class="two-column">
-            <div class="form-grid">
+            <form class="form-grid" id="limitForm">
               <p class="field-help span-2"><strong>Driver:</strong> customers, today’s ride and deliveries only. <strong>Operator:</strong> also farmers, invoices and payments. <strong>Admin:</strong> everything except managing users.</p>
-            </div>
+              <label class="span-2">Operators can change or delete records up to this many days old<input name="operatorDays" type="number" min="0" max="3650" step="1" placeholder="Any age"></label>
+              <button class="btn ghost span-2">Save limit</button>
+            </form>
             <form class="form-grid" data-create="user">
               <label>Email<input type="email" name="email" required maxlength="254"></label>
               <label>Role<select name="role"><option value="driver">Driver</option><option value="operator" selected>Operator</option><option value="admin">Admin</option></select></label>

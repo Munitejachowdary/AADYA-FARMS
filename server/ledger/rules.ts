@@ -2,7 +2,7 @@
 import core from "../../public/ledger/ledger-core.js";
 import sync from "../../public/ledger/ledger-sync.js";
 import { operatorChangeError } from "../auth/access.js";
-import { driverChangeError } from "./limits";
+import { driverChangeError, lockedForOperator } from "./limits";
 import type { Change, Check, Ledger } from "./types";
 
 const SAFE_ID = /^[\w.:-]{1,120}$/;
@@ -88,11 +88,11 @@ export function parseChanges(value: unknown): Change[] | null {
   return changes;
 }
 
-export function checkerFor(role: string, changes: Change[]): Check {
+export function checkerFor(role: string, changes: Change[], operatorDays?: number): Check {
   const deletions = new Map<string, number>();
   for (const change of changes) if (change.after === null) deletions.set(change.collection, (deletions.get(change.collection) || 0) + 1);
   const notAllowed: Check = (change, current) => role === "admin" ? null
-    : (role === "driver" ? driverChangeError(change, current) : null)
+    : (role === "driver" ? driverChangeError(change, current) : lockedForOperator(change, current, operatorDays))
       || operatorChangeError(change, deletions.get(change.collection) || 0);
   return (change, current) => notAllowed(change, current) || recordError(change, current);
 }

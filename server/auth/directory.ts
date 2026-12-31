@@ -10,6 +10,7 @@ const isRole = (role: unknown): role is UserRole => role === "admin" || role ===
 type Directory = {
   users: { email: string; role: UserRole | "removed" }[];
   routes: { id: string; name: string; partner: string }[];
+  operatorDays?: number; // Operators may change records up to this many days old. Missing means any age.
 };
 
 // Row 2 stays separate from ledger saves and imported backups.
@@ -26,12 +27,12 @@ export async function directoryUser(address: string) {
   const role = getRoleForEmail(email, directory.users);
   const owner = email === OWNER;
   const users = owner ? activeUsers(directory.users) : undefined;
-  return role ? { email, role, directory, revision: row?.revision, info: { owner, users, routes: directory.routes } } : null;
+  return role ? { email, role, directory, revision: row?.revision, info: { owner, users, routes: directory.routes, ...(owner ? { operatorDays: directory.operatorDays } : {}) } } : null;
 }
 
 type Result = { status: number; error?: string; routes?: Directory["routes"] };
 
-// Owner only: add a user or route, change a role, or remove a user.
+// Owner only: add a user or route, change a role, remove a user, or set the operator limit.
 export async function changeDirectory(owner: NonNullable<Awaited<ReturnType<typeof currentUser>>>, input: Record<string, unknown> | null): Promise<Result> {
   const invalid = (error: string) => ({ status: 400, error });
   const { users, routes } = owner.directory;
@@ -55,6 +56,10 @@ export async function changeDirectory(owner: NonNullable<Awaited<ReturnType<type
     if (!name || name.length > 80 || partner.length > 80) return invalid("Enter a route name and use up to 80 characters per field.");
     if (routes.some(route => route.name.toLowerCase() === name.toLowerCase())) return invalid("Route already exists.");
     routes.push({ id: crypto.randomUUID(), name, partner });
+  } else if (input?.action === "limits") {
+    const days = input.operatorDays;
+    if (days !== null && (!Number.isInteger(days) || Number(days) < 0 || Number(days) > 3650)) return invalid("Enter a number of days, or leave it empty.");
+    if (days === null) delete owner.directory.operatorDays; else owner.directory.operatorDays = Number(days);
   } else return invalid("Choose a user or route.");
 
   const db = getDb();

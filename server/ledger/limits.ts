@@ -1,4 +1,4 @@
-// What drivers may see and change.
+// What operators and drivers may see and change. Admins have no limits here.
 import { addDays, istDate } from "../agent/lib";
 import type { Change, Ledger, Reading, Row } from "./types";
 
@@ -11,6 +11,15 @@ function onlyBottle(current: unknown, after: unknown) {
   const before = current as Row, next = after as Row;
   return [...new Set([...Object.keys(before), ...Object.keys(next)])]
     .every(key => key === "bottleReturned" || key === "bottleReturnedAt" || same(before[key], next[key]));
+}
+
+// ---- Operators: the owner can set how old a record may be before it is locked. ----
+const DATED = ["entries", "payments", "farmerCollections", "farmerPayments"];
+export function lockedForOperator({ collection, after }: Change, current: unknown, days?: number): string | null {
+  if (days === undefined || !current || !DATED.includes(collection) || onlyBottle(current, after)) return null;
+  const oldest = addDays(istDate(), -days);
+  return dateOf(current) < oldest || (after !== null && dateOf(after) < oldest)
+    ? `Operators can change records up to ${days} days old. Ask an admin.` : null;
 }
 
 // ---- Drivers: customers and today's round, no payments, farmers or bills. ----

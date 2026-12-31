@@ -292,6 +292,7 @@
       $('#moveLedger').hidden = result.storage !== 'row';
       $('#settingsAccount').textContent = 'Signed in as ' + currentUserEmail + (result.owner ? ' · Owner' : '');
       renderUsers(result.users || []);
+      if (result.owner && document.activeElement !== $('#limitForm input')) $('#limitForm input').value = result.operatorDays ?? '';
       if (JSON.stringify(extraRoutes) !== JSON.stringify(result.routes || [])) {
         extraRoutes = result.routes || [];
         renderRouteSelects();
@@ -815,6 +816,18 @@
       }
       return row;
     }));
+  }
+
+  async function saveOperatorLimit(event) {
+    event.preventDefault();
+    const value = $('#limitForm input').value.trim();
+    try {
+      const response = await fetch('/api/state', { method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'limits', operatorDays: value === '' ? null : Number(value) }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      toast('Limit saved.');
+    } catch (error) { toast(error.message); }
   }
 
   async function changeUser(email, role) {
@@ -2052,6 +2065,7 @@
   }
 
   function installEventHandlers() {
+    $('#limitForm').addEventListener('submit', saveOperatorLimit);
     $$('.nav-item[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
     $('#bulkForm').addEventListener('submit', event => { event.preventDefault(); addBulkEntries(event.currentTarget); updateBulkPreview(event.currentTarget); });
     ['input', 'change'].forEach(type => $('#bulkForm').addEventListener(type, () => updateBulkPreview($('#bulkForm'))));

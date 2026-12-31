@@ -104,6 +104,29 @@ test('a phone reloads what it may see when its role changes', async () => {
   assert.equal(phone.pending, false);
 });
 
+test('the owner can lock old records for operators', async () => {
+  for (const storage of ['row', 'tables']) {
+    await reset(storage, withPast());
+    const [past, , now] = withPast().entries, paid = withPast().payments[0];
+    const edit = (collection, row, more) => ({ collection, id: row.id, before: row, after: more && { ...row, ...more } });
+    const reason = async (change, as = OPERATOR) => (await save([change], as)).rejected[0]?.reason;
+    assert.equal(await reason(edit('entries', past, { notes: 'a' })), undefined, 'no limit unless the owner sets one');
+    assert.equal((await call('PATCH', '/api/state', { action: 'limits', operatorDays: 7 }, ADMIN)).status, 403);
+    assert.equal((await call('PATCH', '/api/state', { action: 'limits', operatorDays: -1 })).status, 400);
+    assert.equal((await call('PATCH', '/api/state', { action: 'limits', operatorDays: 7 })).status, 200);
+    const current = { ...past, notes: 'a' };
+    for (const change of [edit('entries', current, { quantity: 2, amount: 160 }), edit('entries', current, null), edit('payments', paid, { amount: 1 }),
+      edit('payments', paid, null), edit('entries', now, { date: old })]) assert.match(await reason(change), /up to 7 days old/);
+    assert.equal(await reason(edit('entries', now, { quantity: 2, amount: 160 })), undefined);
+    assert.equal(await reason(add('payments', payment('fresh'))), undefined);
+    assert.equal(await reason(edit('payments', paid, null), ADMIN), undefined);
+    assert.equal((await call('GET', '/api/state')).operatorDays, 7);
+    assert.equal((await call('GET', '/api/state', undefined, OPERATOR)).operatorDays, undefined);
+    await call('PATCH', '/api/state', { action: 'limits', operatorDays: null });
+    assert.equal(await reason(edit('entries', current, null)), undefined);
+  }
+});
+
 test('old open pages are told to reload and cannot overwrite the ledger', async () => {
   await reset('row');
   const result = await call('PUT', '/api/state', { state: { ...fixture(), entries: [] } });

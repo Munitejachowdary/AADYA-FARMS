@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     }
     const changes = parseChanges(input?.changes);
     if (!changes) return json({ error: "Invalid ledger changes." }, 400);
-    const saved = await store.save(changes, user.email, { check: checkerFor(user.role, changes), mayCreate: user.role === "admin" });
+    const saved = await store.save(changes, user.email, { check: checkerFor(user.role, changes, user.directory.operatorDays), mayCreate: user.role === "admin" });
     if (saved === "empty") return json({ error: "An admin must initialize the online ledger before an operator can save records." }, 403);
     try { await askForFeedback(store, saved); } catch { console.warn("Feedback notification unavailable"); }
     const { revision, previousRevision } = saved;

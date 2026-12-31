@@ -90,7 +90,8 @@ Operators start on **Add milk**. They can work with deliveries, customers,
 farmers, invoices and payments, but not the Admin dashboard or Settings.
 The dashboard panel and monthly report are returned by the backend only for
 an authenticated Admin. Operators still see the underlying records needed for
-their work, such as an individual customer's invoice balance.
+their work, such as an individual customer's invoice balance. Under **Users** the
+owner can lock older records, so operators can change or delete only recent ones.
 
 The original Cloudflare Worker validates the signed `Cf-Access-Jwt-Assertion` using the
 Access team domain and application audience. Set both non-secret variables in
