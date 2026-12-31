@@ -2,6 +2,8 @@
   'use strict';
 
   const STORAGE_KEY = 'aadya-ledger-v1';
+  const SYNC_KEY = 'aadya-ledger-sync-v1';
+  const OLD_COPY_KEY = 'aadya-ledger-before-sync-fix';
   const Core = globalThis.AadyaCore || (typeof require === 'function' ? require('./ledger-core.js') : null);
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -62,9 +64,16 @@
   let selectedBillCustomers = new Set();
   let toastTimer;
   let cloudRevision = 0;
+  let syncBase = null; // last copy known to match the server
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const normalise = data => ({ ...defaultState(), ...data, settings: { ...defaultState().settings, ...data.settings } });
+  if (hasDOM) {
+    const synced = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
+    if (synced) { syncBase = synced.base; cloudRevision = synced.revision; }
+    else if (!localStorage.getItem(STORAGE_KEY)) syncBase = clone(state);
+  }
   let cloudSaveTimer;
   let cloudSaving = false;
-  let lastLocalChange = 0;
   let cloudStatus = 'Connecting to online ledger…';
   let currentUserRole = 'operator';
   let currentUserEmail = '';
@@ -107,56 +116,68 @@
     return defaultState();
   }
 
-  function saveState() {
-    if (!hasDOM) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    lastLocalChange = Date.now();
-    cloudStatus = 'Saving online…';
-    updateConnection();
+  function storeSync() {
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify({ revision: cloudRevision, base: syncBase })); }
+    catch (error) { localStorage.removeItem(SYNC_KEY); console.warn('Could not store sync details', error); }
+  }
+
+  const hasUnsaved = () => !!syncBase && !Core.sameData(state, syncBase);
+
+  function schedulePush() {
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = setTimeout(pushOnlineState, 250);
   }
 
+  function saveState() {
+    if (!hasDOM) return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    storeSync();
+    cloudStatus = 'Saving online…';
+    updateConnection();
+    schedulePush();
+  }
+
   async function pushOnlineState() {
     if (!navigator.onLine) return;
-    if (cloudSaving) {
-      clearTimeout(cloudSaveTimer);
-      cloudSaveTimer = setTimeout(pushOnlineState, 250);
-      return;
-    }
+    if (cloudSaving) return schedulePush();
+    if (syncBase && Core.sameData(state, syncBase)) { cloudStatus = 'Saved online · shared'; return updateConnection(); }
     cloudSaving = true;
-    let restoreOnlineCopy = false;
+    let outOfDate = false, blocked = false;
     try {
-      const response = await fetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state }) });
+      const sent = clone(state);
+      const response = await fetch('/api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state: sent, baseRevision: cloudRevision }) });
       const result = await response.json();
-      if (!response.ok) {
+      if (response.status === 409) outOfDate = true;
+      else if (!response.ok) {
         const error = new Error(result.error || 'Online save failed');
         error.status = response.status;
         throw error;
+      } else {
+        cloudRevision = Number(result.revision);
+        syncBase = sent;
+        storeSync();
+        if (isAdmin() && result.role !== 'admin') { currentUserRole = 'operator'; applyRoleUi(); }
+        if (isAdmin() && activeView === 'dashboard') renderDashboard();
+        cloudStatus = 'Saved online · shared';
+        if (hasUnsaved()) schedulePush();
       }
-      cloudRevision = Number(result.revision || cloudRevision);
-      if (isAdmin() && result.role !== 'admin') { currentUserRole = 'operator'; applyRoleUi(); }
-      if (isAdmin() && activeView === 'dashboard') renderDashboard();
-      cloudStatus = 'Saved online · shared';
     } catch (error) {
       console.warn(error);
       if (error.status === 401 || error.status === 403) {
         currentUserRole = 'operator'; applyRoleUi();
-        restoreOnlineCopy = true;
-        cloudStatus = 'Change blocked by access role';
+        blocked = error.status === 403;
+        cloudStatus = blocked ? 'Change blocked by access role' : 'Sign in again to save';
         toast(error.message);
       } else cloudStatus = navigator.onLine ? 'Online save pending' : 'Offline · local copy safe';
     } finally { cloudSaving = false; updateConnection(); }
-    if (restoreOnlineCopy) {
-      lastLocalChange = 0;
-      await pullOnlineState({ force: true });
-      renderAll();
-    }
+    if (blocked && syncBase) { state = clone(syncBase); localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); renderAll(); }
+    if (outOfDate || blocked) await pullOnlineState();
   }
 
-  async function pullOnlineState({ initial = false, force = false } = {}) {
-    if (!navigator.onLine || cloudSaving || (!initial && !force && Date.now() - lastLocalChange < 2000)) return;
+  async function pullOnlineState({ initial = false } = {}) {
+    if (!navigator.onLine || cloudSaving) return;
     try {
+      const startRevision = cloudRevision;
       const response = await fetch('/api/state', { cache: 'no-store' });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Online ledger unavailable');
@@ -170,15 +191,26 @@
         renderRouteSelects();
       }
       applyRoleUi();
-      if (result.state && (force || Number(result.revision || 0) > cloudRevision)) {
-        state = { ...defaultState(), ...result.state, settings: { ...defaultState().settings, ...result.state.settings } };
-        cloudRevision = Number(result.revision || 0);
+      // A save that ran while we were waiting makes this response stale.
+      if (cloudSaving || cloudRevision !== startRevision) return;
+      if (result.state && Number(result.revision) !== cloudRevision) {
+        const remote = normalise(result.state);
+        if (syncBase) state = Core.mergeLedgers(syncBase, state, remote);
+        else {
+          const oldCopy = localStorage.getItem(STORAGE_KEY);
+          if (oldCopy) localStorage.setItem(OLD_COPY_KEY, oldCopy);
+          state = remote;
+        }
+        syncBase = clone(remote);
+        cloudRevision = Number(result.revision);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        storeSync();
         if (!initial) { renderAll(); toast('Updated with changes from another device.'); }
-      } else if (!result.state && initial && localStorage.getItem(STORAGE_KEY)) {
+      } else if (!result.state && initial && !syncBase) {
         await pushOnlineState();
       }
-      cloudStatus = 'Saved online · shared';
+      cloudStatus = hasUnsaved() ? 'Saving online…' : 'Saved online · shared';
+      if (hasUnsaved()) schedulePush();
     } catch (error) {
       console.warn(error); cloudStatus = navigator.onLine ? 'Could not reach online ledger' : 'Offline · local copy safe';
       if (initial || isAdmin()) { currentUserRole = 'operator'; applyRoleUi(); }
@@ -1727,7 +1759,7 @@
       if (button.dataset.action === 'print-invoice') { document.body.classList.remove('printing-slips'); renderInvoiceArea(); window.print(); }
       if (button.dataset.action === 'clear-all' && requireAdmin() && await showConfirm('Erase all local data?', 'Download a backup first if you may need these records again.')) { state = defaultState(); state.sampleVisible = false; saveState(); renderAll(); toast('Local data erased.'); }
     });
-    window.addEventListener('online', () => { updateConnection(); pushOnlineState(); }); window.addEventListener('offline', updateConnection);
+    window.addEventListener('online', () => { updateConnection(); pullOnlineState(); }); window.addEventListener('offline', updateConnection);
     window.addEventListener('afterprint', () => document.body.classList.remove('printing-slips'));
   }
 

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default function Home() {
-  redirect("/ledger/index.html?v=15");
+  redirect("/ledger/index.html?v=16");
 }

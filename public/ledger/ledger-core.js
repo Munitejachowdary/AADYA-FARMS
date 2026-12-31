@@ -281,7 +281,44 @@
       .map(customer => ({ customer, done: delivered.has(customer.id) }));
   }
 
-  const api = { routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
+  const stable = value => Array.isArray(value) ? value.map(stable)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])])) : value;
+  const sameData = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+  const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const isRecords = value => Array.isArray(value) && value.every(row => isObject(row) && row.id);
+
+  // Three-way merge: base is the last copy this device shared with the server.
+  function mergeValue(base, local, remote) {
+    if (sameData(local, base)) return remote;
+    if (sameData(remote, base) || sameData(local, remote)) return local;
+    if (local === undefined) return remote; // an edit wins over a delete
+    if (remote === undefined) return local;
+    if (isRecords(local) && isRecords(remote)) {
+      const byId = rows => new Map((Array.isArray(rows) ? rows : []).map(row => [row.id, row]));
+      const b = byId(base), l = byId(local), r = byId(remote);
+      return [...new Set([...r.keys(), ...l.keys()])].map(id => mergeValue(b.get(id), l.get(id), r.get(id))).filter(row => row !== undefined);
+    }
+    if (isObject(local) && isObject(remote)) {
+      return Object.fromEntries([...new Set([...Object.keys(remote), ...Object.keys(local)])]
+        .map(key => [key, mergeValue(base?.[key], local[key], remote[key])]).filter(pair => pair[1] !== undefined));
+    }
+    return local; // both changed the same field: the later save wins
+  }
+
+  function mergeLedgers(base, local, remote) {
+    const merged = JSON.parse(JSON.stringify(mergeValue(base, local, remote)));
+    // Keep a profile that was deleted on one device if another device added records for it.
+    const keepOwners = (owners, key, lists) => lists.forEach(list => (merged[list] || []).forEach(row => {
+      if ((merged[owners] || []).some(owner => owner.id === row[key])) return;
+      const owner = [local, remote, base].flatMap(source => source?.[owners] || []).find(item => item.id === row[key]);
+      if (owner) merged[owners].push(owner);
+    }));
+    keepOwners('customers', 'customerId', ['entries', 'payments', 'supplyPauses']);
+    keepOwners('farmers', 'farmerId', ['farmerCollections', 'farmerPayments']);
+    return merged;
+  }
+
+  const api = { sameData, mergeLedgers, routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
     supplyPauseRecords, addSupplyPause, removeSupplyPause, activeSupplyPause, addDailyEntries, markBottleReturned,
     saveFarmer, addFarmerCollection, farmerCollectionRecords, removeFarmerCollection, addFarmerPayment, farmerPaymentRecords, removeFarmerPayment, farmerMonthSummary, farmerMonthSummaries };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
