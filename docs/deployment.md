@@ -50,6 +50,19 @@ The move copies every record, reads the copy back and compares all records and b
 
 The old copy stays in `ledger_state` row 1. The database refuses to change it after the move. It does not receive later changes, so going back to it would lose everything recorded since. To undo a mistake after the move, restore a backup instead.
 
+## Set up another farm
+
+Give each farm its own Worker and its own database. Farms then can never see each other's records, and one farm's update or mistake does not touch another. A Cloudflare free account allows 10 databases.
+
+1. Create a database: `pnpm exec wrangler d1 create NEW-FARM-ledger`.
+2. Copy `wrangler.login.jsonc` to `wrangler.NEW-FARM.jsonc`. Change `name`, `database_name` and `database_id`, choose another `namespace_id`, remove `ACCESS_ORIGIN`, and add `"OWNER_EMAIL": "owner@example.com"` to `vars`.
+3. Run every file in `drizzle/` in number order against the new database.
+4. Set a new secret: `pnpm exec wrangler secret put PASSWORD_PEPPER --config wrangler.NEW-FARM.jsonc`. Use a long random value and never reuse Aadya's.
+5. Deploy with that config, then create the owner's first setup link: `node scripts/first-login.mjs --config wrangler.NEW-FARM.jsonc --database NEW-FARM-ledger --origin https://THE-NEW-ADDRESS --email owner@example.com`.
+6. The owner signs in, sets the business name, logo, phone and rate in **Settings**, and adds users.
+
+The sign-in page, icon and app title still say Aadya Farms.
+
 ## New database
 
 Apply the files in `drizzle/` in number order, then deploy.

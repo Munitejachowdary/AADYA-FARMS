@@ -1,7 +1,10 @@
-export const OWNER = "aadyafarms08@gmail.com";
-// The first accounts. The owner can change or remove all of them in Settings except
-// their own; those choices are saved in the directory and win over this list.
-export const USER_ROLES = Object.freeze({
+// Another farm sets OWNER_EMAIL in its Worker settings. It then starts with only
+// that owner, and none of the Aadya accounts below exist there.
+const otherOwner = String(process.env.OWNER_EMAIL || "").trim().toLowerCase();
+export const OWNER = otherOwner || "aadyafarms08@gmail.com";
+// Aadya's first accounts. The owner can change or remove all of them in Settings
+// except their own; those choices are saved in the directory and win over this list.
+export const USER_ROLES = Object.freeze(otherOwner ? { [OWNER]: "admin" } : {
   [OWNER]: "admin",
   "muniteja@mcsquared.ai": "admin",
   "munitejachowdary@gmail.com": "admin",
