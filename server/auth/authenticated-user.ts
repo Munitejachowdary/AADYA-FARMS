@@ -29,19 +29,13 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
     return email ? { id: email, email, provider: "password" } : null;
   }
 
-  const chatGPTUserId = requestHeaders.get(CHATGPT_USER_ID_HEADER)?.trim();
-  const chatGPTEmail = normalizeEmail(
-    requestHeaders.get(CHATGPT_USER_EMAIL_HEADER),
-  );
-  // The standalone Worker accepts only its signed Cloudflare Access identity.
-  // Sites identity headers are trusted only on the Sites deployment.
-  const standalone = env.CF_ACCESS_TEAM_DOMAIN !== undefined || env.CF_ACCESS_AUD !== undefined;
-  if (!standalone && chatGPTUserId && chatGPTEmail) {
-    return {
-      id: chatGPTUserId,
-      email: chatGPTEmail,
-      provider: "chatgpt-sites",
-    };
+  // Anyone can type these headers, so they count only where the hosting platform
+  // sets them itself. That has to be switched on with AUTH_MODE=sites. A missing
+  // setting therefore refuses everyone instead of trusting everyone.
+  if (env.AUTH_MODE === "sites") {
+    const id = requestHeaders.get(CHATGPT_USER_ID_HEADER)?.trim();
+    const email = normalizeEmail(requestHeaders.get(CHATGPT_USER_EMAIL_HEADER));
+    return id && email ? { id, email, provider: "chatgpt-sites" } : null;
   }
 
   const token = requestHeaders.get(ACCESS_JWT_HEADER)?.trim();

@@ -16,7 +16,7 @@ const execute = async (sql, args, method) => {
   return { rows: statement.all(...args) };
 };
 export const getDb = () => drizzle(execute, batch => Promise.all(batch.map(q => execute(q.sql, q.params, q.method))));
-export const env = { DIRECT_ORIGIN: "https://farm.example", PASSWORD_PEPPER: "test-only" };
+export const env = { DIRECT_ORIGIN: "https://farm.example", PASSWORD_PEPPER: "test-only", AUTH_MODE: "sites" };
 let request;
 export const headers = () => request.headers;
 const hooks = registerHooks({
@@ -31,6 +31,7 @@ const hooks = registerHooks({
 test('verified setup, single-use links, owner invitations, login, session expiry and revocation', async () => {
   const { GET, POST } = await import('../app/api/auth/route.ts');
   const { currentUser } = await import('../server/auth/directory.ts');
+  const { getAuthenticatedUser } = await import('../server/auth/authenticated-user.ts');
   hooks.deregister();
   const origin = env.DIRECT_ORIGIN;
   const owner = 'aadyafarms08@gmail.com';
@@ -44,6 +45,13 @@ test('verified setup, single-use links, owner invitations, login, session expiry
   const getToken = async response => new URL((await response.json()).url).hash.slice('#setup='.length);
   assert.equal((await GET()).status, 200);
   assert.equal((await post({ action: 'setup' })).status, 403);
+  // Typed-in identity headers count only on the hosting platform that sets them.
+  for (const mode of [undefined, '', 'Sites', 'password']) {
+    env.AUTH_MODE = mode;
+    assert.equal((await post({ action: 'setup' }, '', origin, owner)).status, 403);
+    assert.equal(await getAuthenticatedUser(), null);
+  }
+  env.AUTH_MODE = 'sites';
   const token = await getToken(await post({ action: 'setup', email: driver }, '', origin, owner));
   env.AUTH_MODE = 'password';
   assert.equal((await post({ action: 'setup' }, '', origin, owner)).status, 403);

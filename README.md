@@ -68,7 +68,10 @@ The built-in accounts are listed below. Unmarked accounts are admins.
 - `s.kachavarapu@gmail.com`
 
 The original Cloudflare address still requires approval in its Access policy.
-The separate ChatGPT-hosted site uses the Sites access list.
+The separate ChatGPT-hosted site uses the Sites access list. It needs the
+environment setting `AUTH_MODE` = `sites`, otherwise it refuses every sign-in.
+Never set that value on a Cloudflare Worker, where visitors could fake the
+Sites identity.
 
 Operators start on **Add milk**. They can work with deliveries, customers,
 farmers, invoices and payments, but not the Admin dashboard or Settings.
