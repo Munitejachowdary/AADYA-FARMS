@@ -278,6 +278,16 @@ test('a phone call never reveals a balance and cannot pause for long', async t =
   assert.deepEqual([sent.length, sent[0].type, sent[0].phone], [1, 'WHATSAPP_REPLY', phone], 'the real customer is told');
 });
 
+test('odd or endless messages stay quick and small', () => {
+  const started = performance.now();
+  chat(fixture(), 'new order,' + ' '.repeat(985) + 'x');
+  assert.ok(performance.now() - started < 200);
+  let data = fixture();
+  for (let i = 0; i < 500; i++) data = run(data, { phone: String(9000000000 + Math.floor(i / 25)), text: i % 3 ? 'నా'.repeat(490) : 'new order' }).data;
+  assert.ok(Buffer.byteLength(JSON.stringify(data.agentLogs)) < 1_000_000, 'all kept messages fit easily in the original storage');
+  assert.ok(data.agentLogs.filter(log => log.memory).length <= 20);
+});
+
 test('one sender cannot flood the ledger with messages', async () => {
   seed();
   const send = (n, from = phone) => post('whatsapp', { phone: from, text: 'hello', eventId: 'flood-' + from + n }, { authorization: 'Bearer wa-test' });

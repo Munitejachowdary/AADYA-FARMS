@@ -50,7 +50,8 @@ export function buildReply(previous: Ledger, channel: Channel, body: Input, ctx:
   const data = { ...previous, customers: [...previous.customers], supplyPauses: [...previous.supplyPauses],
     feedbacks: [...(previous.feedbacks || [])], referrals: [...(previous.referrals || [])], agentLogs: [...(previous.agentLogs || [])] };
   const phone = phoneNumber(body.phone ?? body.fromPhone);
-  const text = clean(body.text ?? body.inputText ?? body.comment ?? body.message);
+  // Long runs of spaces would make the pattern matching below very slow.
+  const text = clean(body.text ?? body.inputText ?? body.comment ?? body.message).slice(0, 1001).replace(/\s+/g, " ");
   const today = istDate(ctx.now);
   const chat = !actions[channel];
   const last = chat && phone ? data.agentLogs.slice().reverse().find(log => log.phone === phone && log.type === channel &&
@@ -72,6 +73,10 @@ export function buildReply(previous: Ledger, channel: Channel, body: Input, ctx:
     const log: Log = { id: ctx.id, type: channel, phone, intent, inputText: (text || JSON.stringify(body, ["phone", "date", "startDate", "endDate", "rating", "name", "friendName", "area", "quantity", "unit", "routeId"])).slice(0, 500), result: result.reply,
       status: code === 200 ? "SUCCESS" : "FAILED", createdAt: ctx.now, code, eventId: ctx.eventId,
       memory: keep && chat ? memory : undefined };
+    // Only the latest message needs the conversation so far. Keep the rest small,
+    // so messages can never use up the space the ledger itself needs.
+    if (log.memory) for (const [field, value] of Object.entries(fields)) if (typeof value === "string") fields[field] = value.slice(0, 200);
+    data.agentLogs = data.agentLogs.map(row => row.memory && row.phone === phone && row.type === channel ? { ...row, memory: undefined } : row);
     data.agentLogs.push(log);
     return { data, code, result: { ...result, intent }, log };
   };
