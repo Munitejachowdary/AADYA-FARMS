@@ -15,7 +15,7 @@ const eslintConfig = defineConfig([
     // Third-party libraries, already minified.
     "public/ledger/assets/**",
   ]),
-  { files: ["**/*.cjs"], rules: { "@typescript-eslint/no-require-imports": "off" } },
+  { files: ["**/*.cjs", "public/ledger/*.js"], rules: { "@typescript-eslint/no-require-imports": "off" } },
 ]);
 
 export default eslintConfig;

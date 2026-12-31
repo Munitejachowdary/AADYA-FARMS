@@ -325,3 +325,19 @@ test('delivery order is route-specific, skips pauses and appends new customers',
   assert.deepEqual(ride(date), ['a', 'c']);
   assert.deepEqual(ride('2026-09-03'), ['z', 'a', 'c']);
 });
+
+test('two bills never share an invoice number', () => {
+  const app = require('../public/ledger/app.js');
+  const data = fixture();
+  data.settings = { ...app.defaultState().settings };
+  data.invoiceNumbers = {};
+  app.setStateForTest(data);
+  const random = Math.random, rolls = [0.5, 0.5, 0.5, 0.25];
+  Math.random = () => rolls.shift();
+  try {
+    const [first, again, second] = ['a', 'a', 'b'].map(id => app.invoiceModel(id, '2026-09').invoiceNumber);
+    assert.equal(first, 'AF-202609-550000');
+    assert.equal(again, first, 'a bill keeps its number');
+    assert.equal(second, 'AF-202609-325000');
+  } finally { Math.random = random; }
+});

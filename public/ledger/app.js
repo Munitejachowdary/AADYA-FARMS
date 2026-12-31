@@ -1178,8 +1178,12 @@
   function invoiceNumber(customerId, month, create = true) {
     const key = `${customerId}_${month}`;
     if (!state.invoiceNumbers[key] && create) {
-      const seed = Math.floor(1000 + Math.random() * 9000);
-      state.invoiceNumbers[key] = `${state.settings.invoicePrefix || 'AF'}-${month.replace('-', '')}-${seed}`;
+      // Six digits, and never one already used, so two bills cannot share a number.
+      const used = new Set(Object.values(state.invoiceNumbers));
+      let next;
+      do next = `${state.settings.invoicePrefix || 'AF'}-${month.replace('-', '')}-${Math.floor(100000 + Math.random() * 900000)}`;
+      while (used.has(next));
+      state.invoiceNumbers[key] = next;
       saveState();
     }
     return state.invoiceNumbers[key] || '';
