@@ -5,6 +5,7 @@ import { getDb } from "../../../db";
 import { loginSessions, passwords, setupLinks } from "../../../db/schema";
 import { clearAttempts, countAttempt, rememberDevice } from "../../../server/auth/attempts";
 import { currentUser, directoryUser } from "../../../server/auth/directory";
+import { checkCode, start, turnOff, twoStepOn } from "../../../server/auth/two-step";
 import { readJson } from "../../../server/request";
 import { cookie, cookieValue, digest, direct, issue, randomKey, revoke, sessionEmail, sessionName } from "../../../server/auth/session";
 
@@ -30,6 +31,39 @@ async function passwordProof(password: string, salt: string) {
   const pepper = await crypto.subtle.importKey("raw", encode(env.PASSWORD_PEPPER),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
   return { bits, pepper };
+}
+
+// Takes the same time whether or not the account exists.
+async function passwordMatches(email: string, password: string) {
+  const [stored] = await getDb().select().from(passwords).where(eq(passwords.email, email)).limit(1);
+  const { bits, pepper } = await passwordProof(password, stored?.salt ?? randomKey());
+  const signature = stored ? Uint8Array.from(atob(stored.verifier), char => char.charCodeAt(0)) : new Uint8Array(32);
+  return await crypto.subtle.verify("HMAC", pepper, signature, bits) && !!stored;
+}
+
+// Signed-in people turn two-step sign-in on or off for themselves. On the original
+// site Cloudflare has just verified them, so a lost phone can be replaced there.
+async function twoStepAction(request: Request, action: string, input: Record<string, unknown>) {
+  const user = await currentUser();
+  if (!user) return reply({ error: "Sign in again first." }, 401);
+  if (action === "two-step-status") return reply({ on: await twoStepOn(user.email), needsCode: direct() });
+  if (action === "two-step-off" && !direct()) {
+    await turnOff(user.email);
+    return reply({ ok: true });
+  }
+  if (!direct()) return reply({ error: "Turn this on from the login site." }, 403);
+  const attempt = await countAttempt(request.headers, "two-step:" + user.email);
+  if (!attempt) return reply({ error: "Too many tries. Wait 15 minutes." }, 429);
+  if (action === "two-step-start") {
+    if (!await passwordMatches(user.email, String(input.password || "").slice(0, 128))) return reply({ error: "That password is not right." }, 400);
+    await clearAttempts(attempt);
+    const started = await start(user.email);
+    return started ? reply(started) : reply({ error: "Two-step sign-in is already on." }, 400);
+  }
+  if (!await checkCode(user.email, input.code)) return reply({ error: "That code is not right. Use the newest code in the app." }, 400);
+  if (action === "two-step-off") await turnOff(user.email);
+  await clearAttempts(attempt);
+  return reply({ ok: true });
 }
 
 async function makeLink(address: string, origin: string) {
@@ -119,6 +153,10 @@ export async function POST(request: Request) {
       if (!user || !target || (action === "invite" && !user.info.owner) || (action === "setup" && direct())) return reply({}, 403);
       return await makeLink(action === "setup" ? user.email : email, target);
     }
+    if (action === "two-step-status" || action === "two-step-start" || action === "two-step-confirm" || action === "two-step-off") {
+      stage = "two-step";
+      return await twoStepAction(request, action, input);
+    }
     if (!direct()) return reply({}, 403);
     if (action === "set-password" && typeof password === "string") return await setPassword(String(input.token), password);
     let address: string | null = null;
@@ -129,14 +167,15 @@ export async function POST(request: Request) {
       stage = "D1";
       attempt = await countAttempt(request.headers, email);
       if (!attempt) return reply({ error: "Too many wrong passwords. Wait 15 minutes, or reset your password with a new setup link." }, 429);
-      const [stored] = await getDb().select().from(passwords).where(eq(passwords.email, email)).limit(1);
-      stage = "derivation";
-      const { bits, pepper } = await passwordProof(password, stored?.salt ?? randomKey());
-      stage = "verification";
-      const signature = stored ? Uint8Array.from(atob(stored.verifier), char => char.charCodeAt(0)) : new Uint8Array(32);
-      if (await crypto.subtle.verify("HMAC", pepper, signature, bits) && stored) address = email;
+      stage = "password";
+      if (await passwordMatches(email, password)) address = email;
     }
     if (!address || !await directoryUser(address)) return denied();
+    // Google accounts have their own second step, so this is for passwords only.
+    stage = "two-step";
+    if (attempt && await twoStepOn(address) && !await checkCode(address, input.code)) {
+      return reply({ needCode: true, error: input.code ? "That code is not right. Use the newest code in the app." : "Enter the 6-digit code from your authenticator app." }, 401);
+    }
     await revoke(request.headers);
     const response = reply({ ok: true });
     response.headers.append("Set-Cookie", await issue(address, input.remember === true));
@@ -148,7 +187,7 @@ export async function POST(request: Request) {
     return response;
   } catch (error) {
     console.error("Login handler unavailable", stage, error instanceof Error ? error.name : "unknown",
-      stage === "derivation" && error instanceof Error && /iterations/i.test(error.message) ? "iteration limit" : "");
+      stage === "password" && error instanceof Error && /iterations/i.test(error.message) ? "iteration limit" : "");
     return unavailable();
   }
 }

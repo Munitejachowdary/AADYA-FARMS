@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getAuthenticatedUser } from "./authenticated-user";
 import { getDb } from "../../db";
-import { ledgerState, loginSessions, passwords, setupLinks } from "../../db/schema";
+import { ledgerState, loginSessions, passwords, setupLinks, twoStep } from "../../db/schema";
 import { OWNER, activeUsers, getRoleForEmail } from "./access.js";
 
 type UserRole = "admin" | "operator" | "driver";
@@ -75,6 +75,7 @@ export async function changeDirectory(owner: NonNullable<Awaited<ReturnType<type
     await db.delete(loginSessions).where(eq(loginSessions.email, email));
     await db.delete(setupLinks).where(eq(setupLinks.email, email));
     await db.delete(passwords).where(eq(passwords.email, email));
+    await db.delete(twoStep).where(eq(twoStep.email, email));
   }
   return { status: 200, routes: input.action === "route" ? routes : undefined };
 }

@@ -77,6 +77,53 @@
     return result;
   }
 
+  // Account security: turn two-step sign-in on (password, key, code) or off (code).
+  async function openSecurity() {
+    const form = $('#twoStepForm'), fields = form.elements, status = $('#twoStepStatus');
+    const show = (step, help) => {
+      $('#twoStepPassword').hidden = step !== 'start';
+      $('#twoStepKey').hidden = step !== 'confirm';
+      $('#twoStepCode').hidden = step === 'start' || step === 'off-verified';
+      fields.password.required = step === 'start';
+      fields.code.required = step === 'confirm' || step === 'off';
+      $('#twoStepSubmit').textContent = { start: 'Turn on', confirm: 'Confirm code' }[step] || 'Turn off';
+      $('#twoStepHelp').textContent = help;
+      form.reset();
+      form.dataset.step = step;
+      form.hidden = false;
+    };
+    const refresh = async () => {
+      const { on, needsCode } = await authAction('two-step-status');
+      if (on) show(needsCode ? 'off' : 'off-verified', 'On. Signing in with your password also needs a code from your authenticator app.');
+      else show('start', 'Off. Turn it on to also ask for a code from an authenticator app when you sign in with your password. It is free.');
+      if (!on && !needsCode) { form.hidden = true; $('#twoStepHelp').textContent = 'Off. You can turn it on from the login site.'; }
+    };
+    form.hidden = true; status.textContent = ''; $('#twoStepHelp').textContent = 'Checking…';
+    $('#everywhere').hidden = !directLogin;
+    $('#securityDialog').showModal();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const { step } = form.dataset;
+      $('#twoStepSubmit').disabled = true;
+      try {
+        status.textContent = '';
+        if (step === 'start') {
+          const { secret, link } = await authAction('two-step-start', { password: fields.password.value });
+          $('#twoStepSecret').textContent = secret.replace(/(.{4})(?=.)/g, '$1 ');
+          $('#twoStepLink').href = link;
+          show('confirm', 'Almost done.');
+        } else {
+          await authAction(step === 'confirm' ? 'two-step-confirm' : 'two-step-off', { code: fields.code.value });
+          $('#twoStepSecret').textContent = ''; $('#twoStepLink').removeAttribute('href');
+          await refresh();
+          status.textContent = step === 'confirm' ? 'Two-step sign-in is on.' : 'Two-step sign-in is off.';
+        }
+      } catch (error) { status.textContent = error.message; }
+      finally { $('#twoStepSubmit').disabled = false; }
+    };
+    try { await refresh(); } catch (error) { $('#twoStepHelp').textContent = error.message; }
+  }
+
   async function sendInvitation(email) {
     try {
       const result = await authAction('invite', { email });
@@ -2214,6 +2261,9 @@
         if (button) sendInvitation(button.dataset.invite);
       };
       $('[data-create="user"] button').textContent = 'Add user and create setup link';
+      $('#security').hidden = false;
+      $('#security').onclick = openSecurity;
+      $('#closeSecurity').onclick = () => $('#securityDialog').close();
       $('#closeLink').onclick = () => $('#setupDialog').close();
       $('#setupDialog').onclose = () => { $('#inviteLink').value = ''; };
       $('#copyLink').onclick = async () => {
@@ -2245,9 +2295,6 @@
         } catch (error) { toast(error.message); }
       };
       $('#logout').onclick = () => signOut('logout');
-      $('#security').hidden = false;
-      $('#security').onclick = () => $('#securityDialog').showModal();
-      $('#closeSecurity').onclick = () => $('#securityDialog').close();
       $('#logoutEverywhere').onclick = () => { $('#securityDialog').close(); return signOut('logout-everywhere'); };
       window.addEventListener('storage', event => { if (event.key === 'aadyaLogout') lockLedger(); });
       window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

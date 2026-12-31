@@ -6,7 +6,7 @@ import test from 'node:test';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
 const sqlite = new DatabaseSync(':memory:');
-for (const name of ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup']) {
+for (const name of ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup', '0005_two_step']) {
   sqlite.exec(readFileSync(new URL(`../drizzle/${name}.sql`, import.meta.url), 'utf8'));
 }
 export function getDb() {

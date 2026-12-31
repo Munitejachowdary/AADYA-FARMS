@@ -50,6 +50,11 @@
       const response = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...body, remember: fields.remember.checked }) });
       const result = await response.json();
+      if (result.needCode) {
+        $('#codeRow').hidden = fields.code.disabled = false;
+        fields.code.value = '';
+        fields.code.focus();
+      }
       if (!response.ok) throw new Error(result.error || 'Unable to sign in.');
       location.replace(token ? '/login.html?saved=1' : '/ledger/index.html');
     } catch (error) {
@@ -64,7 +69,7 @@
       status.textContent = 'Passwords do not match.';
       return;
     }
-    submit(token ? { action: 'set-password', token, password } : { action: 'login', email: fields.email.value, password });
+    submit(token ? { action: 'set-password', token, password } : { action: 'login', email: fields.email.value, password, ...(fields.code.disabled ? {} : { code: fields.code.value }) });
   };
   fetch('/api/auth', { cache: 'no-store' }).then(async response => {
     if (!response.ok) throw new Error();

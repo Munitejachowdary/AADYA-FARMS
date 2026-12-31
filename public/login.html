@@ -8,7 +8,7 @@
 <title>Sign in · Aadya Farms</title>
 <link rel="icon" href="/ledger/favicon.svg">
 <link rel="stylesheet" href="/login.css">
-<script defer src="/login.js?v=2"></script>
+<script defer src="/login.js?v=3"></script>
 </head>
 <body>
 <main>
@@ -21,6 +21,7 @@
       <span class="field"><input name="password" type="password" autocomplete="current-password" maxlength="128" required><button id="show" type="button">Show</button></span>
     </label>
     <label id="confirmRow" hidden>Confirm password<input name="confirmation" type="password" autocomplete="new-password" disabled required></label>
+    <label id="codeRow" hidden>6-digit code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" disabled required></label>
     <label id="rememberRow"><input type="checkbox" name="remember">Remember me for 30 days on this device</label>
     <button id="submit" disabled>Sign in</button>
     <div id="googleButton" hidden></div>

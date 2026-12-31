@@ -6,7 +6,7 @@ import test from 'node:test';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
 const sqlite = new DatabaseSync(':memory:');
-for (const name of ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup', '0004_login_attempts']) {
+for (const name of ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup', '0004_login_attempts', '0005_two_step']) {
   sqlite.exec(readFileSync(new URL('../drizzle/' + name + '.sql', import.meta.url), 'utf8'));
 }
 const execute = async (sql, args, method) => {
@@ -32,6 +32,8 @@ test('verified setup, single-use links, owner invitations, login, session expiry
   const { GET, POST } = await import('../app/api/auth/route.ts');
   const { currentUser } = await import('../server/auth/directory.ts');
   const { getAuthenticatedUser } = await import('../server/auth/authenticated-user.ts');
+  const twoStepModule = import('../server/auth/two-step.ts');
+  await twoStepModule;
   hooks.deregister();
   const origin = env.DIRECT_ORIGIN;
   const owner = 'aadyafarms08@gmail.com';
@@ -116,4 +118,30 @@ test('verified setup, single-use links, owner invitations, login, session expiry
   assert.equal((await post({ action: 'logout-everywhere' }, laptop)).status, 200);
   assert.deepEqual(sessions(), [[driver, 1]]);
   assert.equal((await post(invite, phone)).status, 403);
+
+  // Two-step sign-in, using the published test values of the standard first.
+  const { codeAt, base32 } = await twoStepModule;
+  const known20 = Buffer.from('12345678901234567890');
+  assert.deepEqual([59, 1111111109, 20000000000].map(seconds => codeAt(known20, Math.floor(seconds / 30))), ['287082', '081804', '353130']);
+  assert.equal(base32(known20), 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+  const signIn = async (more = {}) => { const response = await post({ ...login, ...more }); return { status: response.status, cookie: response.headers.getSetCookie()[0]?.split(';')[0], ...await response.json() }; };
+  const { cookie: mine } = await signIn();
+  const twoStep = async (action, more = {}, cookie = mine) => { const response = await post({ action: 'two-step-' + action, ...more }, cookie); return { status: response.status, ...await response.json() }; };
+  assert.equal((await twoStep('status', {}, '')).status, 401);
+  assert.equal((await twoStep('start', { password: 'wrong' })).status, 400, 'a borrowed phone cannot turn it on');
+  const { secret } = await twoStep('start', { password: login.password });
+  const bytes = Buffer.from((secret.match(/./g).map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')).match(/.{8}/g).map(b => parseInt(b, 2)));
+  const now = Math.floor(Date.now() / 30000), code = offset => codeAt(bytes, now + offset);
+  assert.equal((await signIn()).status, 200, 'nothing changes until a code is confirmed');
+  assert.equal((await twoStep('confirm', { code: '000000' })).status, 400);
+  assert.equal((await twoStep('confirm', { code: code(-1) })).status, 200);
+  assert.equal((await twoStep('start', { password: login.password })).status, 400);
+  assert.deepEqual([(await signIn()).needCode, (await signIn({ code: code(-1) })).status], [true, 401], 'a used code is refused');
+  assert.equal((await signIn({ password: 'wrong', code: code(0) })).needCode, undefined, 'a wrong password does not reveal it');
+  assert.equal((await signIn({ code: code(0) })).status, 200);
+  assert.equal((await twoStep('off', { code: code(0) })).status, 400);
+  env.AUTH_MODE = 'sites';
+  assert.equal((await post({ action: 'two-step-off' }, '', origin, owner)).status, 200, 'the verified original site can turn it off');
+  env.AUTH_MODE = 'password';
+  assert.equal((await signIn()).status, 200);
 });

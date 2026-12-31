@@ -98,3 +98,4 @@
 .user-row select{width:auto;padding:6px 8px}
 .agent-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 body[data-role="driver"] .office-only{display:none!important}
+#securityDialog{max-height:90vh;overflow:auto}#securityDialog h4{margin:16px 0 4px}#securityDialog form{padding:0}#securityDialog [hidden]{display:none}#twoStepSecret{font-size:1.05rem;overflow-wrap:anywhere}

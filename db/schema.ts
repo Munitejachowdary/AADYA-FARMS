@@ -33,6 +33,15 @@ export const loginAttempts = sqliteTable("login_attempts", {
   expires: integer("expires").notNull(),
 });
 
+// Two-step sign-in. The secret itself is worked out from "nonce" and the Worker's
+// PASSWORD_PEPPER, so a copy of the database alone cannot produce codes.
+export const twoStep = sqliteTable("login_two_step", {
+  email: text("email").primaryKey(),
+  nonce: text("nonce").notNull(),
+  confirmed: integer("confirmed").notNull(),
+  lastUsed: integer("last_used").notNull(), // Each code works once.
+});
+
 export const setupLinks = sqliteTable("login_setup", {
   email: text("email").primaryKey(),
   digest: text("digest").notNull().unique(),

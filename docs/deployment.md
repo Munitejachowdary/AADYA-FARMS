@@ -24,10 +24,11 @@ Do step 1 and use it for a few days before step 2.
 ### Step 1. Safe saving
 
 1. Download a backup from **Settings**.
-2. Add the small table that limits password guessing. Sign-in on the direct Worker stops working without it, so do this before deploying.
+2. Add two small sign-in tables. They limit password guessing and hold two-step sign-in. Sign-in on the direct Worker stops working without them, so do this before deploying.
 
    ```bash
    pnpm exec wrangler d1 execute aadya-farms-ledger --remote --config wrangler.login.jsonc --file drizzle/0004_login_attempts.sql
+   pnpm exec wrangler d1 execute aadya-farms-ledger --remote --config wrangler.login.jsonc --file drizzle/0005_two_step.sql
    ```
 
    Then run the release commands above.

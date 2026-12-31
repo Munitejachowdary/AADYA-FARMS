@@ -53,6 +53,12 @@ link is created. Password changes end existing direct sessions. No invitation
 emails are sent automatically. Staff with a setup link can use direct login
 without a Cloudflare Access account.
 
+**Account security** in the menu turns on two-step sign-in with a free
+authenticator app, and can sign you out on every device. If the phone with the
+app is lost, open the original site and turn two-step sign-in off there. For
+staff without access to that site, the owner removes and adds the user again.
+Google sign-in uses the Google account's own protection instead of this code.
+
 Ten wrong passwords in 15 minutes block that account's password sign-in for the
 rest of the 15 minutes. A phone that has signed in before has its own count, so
 nobody can lock the real user out by guessing.
