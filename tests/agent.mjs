@@ -256,6 +256,24 @@ test('WATI, AiSensy, Exotel and signed Meta webhooks use sender identity, authen
   assert.equal(await response.text(), 'abc');
 });
 
+test('a phone call never reveals a balance and cannot pause for long', async t => {
+  seed();
+  const sent = [];
+  Object.assign(env, { AGENT_RELAY_URL: 'https://test.invalid/relay', AGENT_RELAY_TOKEN: 'test' });
+  t.mock.method(globalThis, 'fetch', async (_url, options) => { sent.push(JSON.parse(options.body)); return Response.json({}); });
+  t.after(() => { delete env.AGENT_RELAY_URL; delete env.AGENT_RELAY_TOKEN; });
+  const call = text => post('call', { From: phone, Transcript: text, eventId: 'call-' + ++counter }, { authorization: 'Bearer call-test' });
+  const balance = await call('balance due');
+  assert.equal(balance.due, undefined);
+  assert.doesNotMatch(balance.reply, /₹|\d/);
+  assert.equal((await call('pause 60 days')).code, 400);
+  assert.equal(read().supplyPauses.length, 0);
+  assert.equal(sent.length, 0);
+  assert.equal((await call('pause tomorrow')).code, 200);
+  assert.equal(read().supplyPauses.length, 1);
+  assert.deepEqual([sent.length, sent[0].type, sent[0].phone], [1, 'WHATSAPP_REPLY', phone], 'the real customer is told');
+});
+
 test('parallel inbox writes retry when another agent changes the ledger', async () => {
   seed();
   await Promise.all([1, 2, 5].map(rating => post('feedback', { phone, rating })));

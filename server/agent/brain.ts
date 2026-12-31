@@ -17,6 +17,8 @@ export type Ledger = {
   feedbacks?: Feedback[]; referrals?: Lead[]; agentLogs?: Log[];
 };
 export type Context = { now: number; id: string; routes: string[]; routeNames?: string[]; eventId?: string; suggestedIntent?: Intent };
+// A caller's number can be faked, so a call never reveals money and pauses only briefly.
+const CALL_PAUSE_DAYS = 31;
 const actions: Partial<Record<Channel, Intent>> = {
   "pause-order": "PAUSE", feedback: "FEEDBACK", referral: "REFERRAL", "new-order": "NEW_ORDER",
 };
@@ -144,6 +146,9 @@ export function buildReply(previous: Ledger, channel: Channel, body: Input, ctx:
       if (chat) return ask("date", say(" Use today or a valid future date.", " Ivala leda future date cheppandi."));
       return fail("Choose valid dates from today onwards, with the end on or after the start.");
     }
+    if (channel === "call" && addDays(startDate, CALL_PAUSE_DAYS) <= endDate) {
+      return fail(say("For a long pause please message us on WhatsApp or call the farm.", "Ekkuva rojulu pause ki WhatsApp lo message cheyandi, leda farm ki call cheyandi."));
+    }
     const overlap = data.supplyPauses.find(p => p.customerId === customer.id && p.startDate <= endDate && p.endDate >= startDate);
     if (overlap) {
       if (overlap.startDate <= startDate && overlap.endDate >= endDate) return finish({ duplicate: true,
@@ -207,6 +212,8 @@ export function buildReply(previous: Ledger, channel: Channel, body: Input, ctx:
   }
 
   if (intent === "CHECK_DUE" && customer) {
+    if (channel === "call") return finish({ reply: say("For your privacy, balances are not told on a call. Please ask on WhatsApp from this number.",
+      "Privacy kosam call lo balance cheppalemu andi. Ee number nunchi WhatsApp lo adagandi.") });
     if (/\b\d{4}-\d{1,2}\b/.test(text) && !/\b[1-9]\d{3}-(?:0[1-9]|1[0-2])\b/.test(text)) return fail("Choose a valid billing month (YYYY-MM).");
     const month = text.match(/\b\d{4}-(?:0[1-9]|1[0-2])\b/)?.[0] || today.slice(0, 7);
     const end = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);

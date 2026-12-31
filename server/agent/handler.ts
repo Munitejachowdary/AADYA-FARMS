@@ -60,7 +60,9 @@ async function apply(channel: Channel, input: Input, actor: string, extraRoutes:
     return { data: data as unknown as StoredLedger, value: { result, code, log, feedback: data.feedbacks.at(-1) } };
   });
   if (log && result.alertOwner) await notify({ type: "COMPLAINT", id, phone, feedback });
-  if (log && channel === "whatsapp" && phone) await notify({ type: "WHATSAPP_REPLY", id, eventId, phone, text: log.result });
+  // The number shown on a call can be faked. Tell the real customer on WhatsApp too.
+  const paused = channel === "call" && code === 200 && log?.intent === "PAUSE" && "id" in result;
+  if (log && phone && (channel === "whatsapp" || paused)) await notify({ type: "WHATSAPP_REPLY", id, eventId, phone, text: log.result });
   return { result, code };
 }
 

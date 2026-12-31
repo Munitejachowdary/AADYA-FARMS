@@ -102,8 +102,10 @@ curl -sS "$BASE/api/agent/whatsapp" -H 'Authorization: Bearer local-wa' -H 'Cont
 ```bash
 curl -sS "$BASE/api/agent/call" -H 'Authorization: Bearer local-call' \
   --data-urlencode 'From=+919876543210' --data-urlencode 'CallSid=demo' \
-  --data-urlencode 'turnId=1' --data-urlencode 'Transcript=balance due'
+  --data-urlencode 'turnId=1' --data-urlencode 'Transcript=pause tomorrow'
 ```
+
+Anyone can fake the number shown on a call. A call therefore never says a balance, can pause for at most 31 days, and each pause is also confirmed to the registered number on WhatsApp when the relay is connected. WhatsApp messages carry a verified sender, so balances are answered there.
 
 Balance checks use the caller's monthly `core.periodSummary`, including payments allocated to that bill month. To select a different month say `balance due 2026-12`. Use a trusted caller identity and require provider-side verification before disclosing balances.
 
@@ -138,7 +140,7 @@ Each inbound text turn needs a verified sender phone, message text and a unique 
 
 ### Exotel
 
-Use `/api/agent/call` with `Authorization: Bearer <AGENT_CALL_TOKEN>`. The handler accepts JSON or form data with `From`, `Transcript` or `SpeechResult`, and a unique `eventId` or `CallSid` plus `turnId`. Caller ID alone is not proof of identity. Have your verified voice adapter confirm the caller before forwarding account requests.
+Use `/api/agent/call` with `Authorization: Bearer <AGENT_CALL_TOKEN>`. The handler accepts JSON or form data with `From`, `Transcript` or `SpeechResult`, and a unique `eventId` or `CallSid` plus `turnId`. Caller ID alone is not proof of identity, see the limits in step 6.
 
 [Exotel Passthru](https://developer.exotel.com/docs/app-bazaar/passthru-applet-guide/) can forward call metadata. A live conversation requires a [voice bot or AgentStream bridge](https://developer.exotel.com/docs/getting-started/quickstart-voice-bot). Transcribe each utterance, POST it, synthesize the returned `reply` into audio and play it back. This HTTP handler accepts transcripts and does not terminate audio streams. If an unknown caller asks to pause, the conversation collects name and address as a lead and leaves deliveries untouched.
 
