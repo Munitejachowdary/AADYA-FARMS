@@ -346,3 +346,13 @@ test('WhatsApp links always carry the country code', () => {
   for (const phone of ['9876543210', '09876543210', '+91 98765 43210', '919876543210']) assert.equal(core.whatsAppNumber(phone), '919876543210');
   assert.equal(core.whatsAppNumber(''), '');
 });
+
+test('the dues list adds up all months and lists the unpaid ones', () => {
+  const data = { customers: ['a', 'b', 'c', 'd'].map(id => ({ id, name: id })), entries: [
+    { customerId: 'a', date: '2026-10-05', amount: 100.1 }, { customerId: 'a', date: '2026-11-05', amount: 200.2 }, { customerId: 'a', date: '2026-12-05', amount: 50 },
+    { customerId: 'b', date: '2026-12-05', amount: 900 }, { customerId: 'c', date: '2026-12-05', amount: 80 }, { customerId: 'gone', date: '2026-12-05', amount: 5 }],
+  payments: [{ customerId: 'a', date: '2026-12-01', billMonth: '2026-10', amount: 100.1 }, { customerId: 'a', date: '2026-12-02', billMonth: '2026-12', amount: 70 },
+    { customerId: 'c', date: '2026-12-06', amount: 80 }] };
+  assert.deepEqual(core.outstanding(data).map(row => [row.customer.id, row.total, row.months]), [
+    ['b', 900, [{ month: '2026-12', due: 900 }]], ['a', 180.2, [{ month: '2026-11', due: 200.2 }]]]);
+});

@@ -1337,6 +1337,7 @@
     $$('.invoice-actions button').forEach(button => { button.disabled = !model; });
     renderBulkReminder(month);
     renderSendQueue(month);
+    renderOutstanding();
   }
 
   function reminderModels(month) {
@@ -1358,6 +1359,16 @@
     $('#bulkReminderSummary').textContent = due.length ? `${due.length} customer${due.length === 1 ? ' has' : 's have'} an amount due for ${monthLabel(month)}. The reminder is generic so it can be shared to several contacts together.` : `No customers have an amount due for ${monthLabel(month)}.`;
     $('#bulkReminderCustomers').innerHTML = due.map(({ customer, model }) => `<span class="reminder-customer-chip">${escapeHtml(Core.customerLabel(customer))} <b>${money(model.due)}</b></span>`).join('');
     $$('[data-action="share-bulk-reminder"], [data-action="copy-bulk-reminder"]').forEach(button => { button.disabled = !due.length; });
+  }
+
+  const shortMonth = ym => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+  function outstandingMessage({ customer, total, months }) {
+    return `Hello ${customer.name}, your pending ${state.settings.businessName} bill is ${money(total)} (${months.map(row => `${monthLabel(row.month)}: ${money(row.due)}`).join(', ')}).${state.settings.upiId ? ` You can pay to UPI ID ${state.settings.upiId}.` : ''} If you have already paid, please ignore this message. Thank you.`;
+  }
+  function renderOutstanding() {
+    const rows = Core.outstanding(state);
+    $('#outstandingTotal').textContent = money(rows.reduce((sum, row) => sum + row.total, 0));
+    $('#outstandingList').innerHTML = rows.length ? rows.map(row => `<div class="queue-row"><div><strong>${escapeHtml(Core.customerLabel(row.customer))}</strong><small>${row.months.map(item => `${escapeHtml(shortMonth(item.month))} ${money(item.due)}`).join(' · ')}</small></div><span class="queue-due">${money(row.total)}</span><button class="btn whatsapp" type="button" data-remind-customer="${escapeHtml(row.customer.id)}">Remind</button></div>`).join('') : '<div class="empty">Nobody owes anything.</div>';
   }
 
   function renderSendQueue(month) {
@@ -2210,6 +2221,10 @@
         select.value = button.dataset.invoiceCustomer; setView('invoices');
       }
       if (button.dataset.deleteEntry) { state.entries = state.entries.filter(entry => entry.id !== button.dataset.deleteEntry); saveState(); renderAll(); toast('Entry deleted.'); }
+      if (button.dataset.remindCustomer) {
+        const row = Core.outstanding(state).find(item => item.customer.id === button.dataset.remindCustomer);
+        if (row) openWhatsApp(row.customer.phone, outstandingMessage(row));
+      }
       if (button.dataset.shareCustomer) await shareInvoiceImage(button.dataset.shareCustomer, $('#invoiceMonth').value);
       if (button.dataset.action === 'view-dashboard-ledger') { $('#ledgerMonth').value = $('#dashboardMonth').value || currentMonth(); setView('ledger'); renderLedger(); }
       if (button.dataset.action === 'view-pending-bottles') { setView('ledger'); renderLedger(); requestAnimationFrame(() => $('#bottleReturns').scrollIntoView({ behavior: 'smooth', block: 'start' })); }

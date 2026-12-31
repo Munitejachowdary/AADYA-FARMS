@@ -237,6 +237,23 @@
     return true;
   }
 
+  // What each customer owes over all months, highest first. "months" lists the bills
+  // that are not fully paid. Extra paid for one month reduces the total.
+  function outstanding(data) {
+    const byCustomer = new Map(data.customers.map(customer => [customer.id, new Map()]));
+    const add = (id, month, amount) => {
+      const months = byCustomer.get(id);
+      if (months) months.set(month, (months.get(month) || 0) + amount);
+    };
+    for (const entry of data.entries) add(entry.customerId, entry.date.slice(0, 7), Number(entry.amount || 0));
+    for (const payment of data.payments) add(payment.customerId, paymentBillMonth(payment), -Number(payment.amount || 0));
+    return data.customers.map(customer => {
+      const months = [...byCustomer.get(customer.id)].map(([month, due]) => ({ month, due: round(due) }));
+      return { customer, total: round(months.reduce((sum, row) => sum + row.due, 0)),
+        months: months.filter(row => row.due > 0).sort((a, b) => a.month.localeCompare(b.month)) };
+    }).filter(row => row.total > 0).sort((a, b) => b.total - a.total);
+  }
+
   // WhatsApp needs the country code. Numbers are usually saved as ten digits.
   function whatsAppNumber(phone) {
     const digits = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -287,7 +304,7 @@
       .map(customer => ({ customer, done: delivered.has(customer.id) }));
   }
 
-  const api = { whatsAppNumber, routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
+  const api = { outstanding, whatsAppNumber, routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
     supplyPauseRecords, addSupplyPause, removeSupplyPause, activeSupplyPause, addDailyEntries, markBottleReturned,
     saveFarmer, addFarmerCollection, farmerCollectionRecords, removeFarmerCollection, addFarmerPayment, farmerPaymentRecords, removeFarmerPayment, farmerMonthSummary, farmerMonthSummaries };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

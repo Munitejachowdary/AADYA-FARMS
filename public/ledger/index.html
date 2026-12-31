@@ -260,6 +260,11 @@
           <div class="invoice-actions"><button class="btn primary" type="button" data-action="download-invoice-image">Download image</button><button class="btn whatsapp" type="button" data-action="share-invoice-image">Share image</button><button class="btn ghost" type="button" data-action="download-invoice">PDF</button><button class="btn ghost" type="button" data-action="whatsapp-text">Message only</button><button class="btn ghost" type="button" data-action="print-invoice">Print</button></div>
           <p class="field-help share-pdf-tip">Share image creates one complete PNG bill. On your phone, choose WhatsApp and then the customer. PDF and print remain available.</p>
         </section>
+        <section class="panel send-queue-panel">
+          <div class="panel-head wrap"><div><p class="eyebrow">ALL MONTHS</p><h3>Who owes money</h3></div><strong id="outstandingTotal">₹0</strong></div>
+          <p class="field-help">Everything not paid yet, including older months. Monthly bills show only their own month.</p>
+          <div id="outstandingList" class="send-queue"></div>
+        </section>
         <section class="panel reminder-panel">
           <div class="panel-head wrap"><div><p class="eyebrow">PAYMENT REMINDERS</p><h3>Share one reminder to many customers</h3></div><span class="tag" id="bulkReminderCount">0 due</span></div>
           <label class="reminder-message-label">Reminder message<textarea id="bulkReminderMessage" rows="3"></textarea></label>
