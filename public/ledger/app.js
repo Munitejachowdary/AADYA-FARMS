@@ -967,10 +967,10 @@
       const response = await fetch(`/api/agent/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      toast(result.reply);
       dashboardKey = '';
       await pullOnlineState({ force: true });
       renderDashboard();
+      toast(result.reply); // After the refresh, which shows its own message.
     } catch (error) { toast(error.message); buttons.forEach(button => { button.disabled = false; }); }
   }
 
