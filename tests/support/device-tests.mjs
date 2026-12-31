@@ -39,6 +39,27 @@ export function deviceTests(storage) {
     assert.equal(phoneStorage.has('aadyaUnsaved:' + OPERATOR), false);
   });
 
+  test(`${storage}: customer details do not stay on the phone, and old copies are cleared`, async () => {
+    await reset(storage);
+    const phoneStorage = new Map(['aadya-ledger-v1', 'aadya-ledger-v2', 'aadyaRoutes'].map(key => [key, JSON.stringify(fixture())]));
+    const phone = await device(OPERATOR, { storage: phoneStorage });
+    await phone.edit(state => state.entries.push(milk('d1', 'sita', '2026-12-02')));
+    assert.deepEqual([...phoneStorage.keys()], []);
+    phone.online = false;
+    await phone.edit(state => state.entries.push(milk('d2', 'sita', '2026-12-03')));
+    assert.deepEqual([...phoneStorage.keys()], ['aadyaUnsaved:' + OPERATOR]);
+    assert.doesNotMatch([...phoneStorage.values()].join(), /9876543210|Ravi|Sita/);
+  });
+
+  test(`${storage}: the app does not open without the real ledger, and a removed user is locked out`, async () => {
+    await reset(storage);
+    await assert.rejects(device(OPERATOR, { failFirst: true }));
+    const phone = await device(OPERATOR);
+    phone.refuse = true;
+    await phone.pull();
+    assert.equal(phone.left, '/login.html');
+  });
+
   test(`${storage}: reconnecting without unsaved work sends nothing`, async () => {
     await reset(storage);
     const a = await device(OWNER), b = await device(OWNER);

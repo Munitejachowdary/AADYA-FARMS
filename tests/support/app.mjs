@@ -57,7 +57,7 @@ export async function reset(storage, ledger = fixture()) {
 // stand-in that accepts everything, because these tests are about the data.
 const scripts = ['ledger-core.js', 'ledger-sync.js', 'app.js'].map(name =>
   [name, readFileSync(new URL(`public/ledger/${name}`, root), 'utf8')]);
-export async function device(as, { direct = false, storage = new Map(), online = true } = {}) {
+export async function device(as, { direct = false, storage = new Map(), online = true, failFirst = false } = {}) {
   const phone = { online, storage, direct, notices: [], hold: null };
   const element = selector => {
     const values = { textContent: '', value: '', hidden: false, dataset: {}, style: {}, children: [], options: [] };
@@ -104,6 +104,8 @@ export async function device(as, { direct = false, storage = new Map(), online =
     async fetch(path, options = {}) {
       if (!phone.online) throw new TypeError('Failed to fetch');
       if (path === '/api/auth') return Response.json({ direct, setup: false });
+      if (failFirst) { failFirst = false; return Response.json({ error: 'Down' }, { status: 503 }); }
+      if (phone.refuse) return Response.json({ error: 'Sign in with an allowed account.' }, { status: 401 });
       const sent = await call(options.method || 'GET', path, options.body && JSON.parse(options.body), as);
       if (phone.hold) await phone.hold(path, options);
       if (phone.loseReply) { phone.loseReply = false; throw new TypeError('Failed to fetch'); }

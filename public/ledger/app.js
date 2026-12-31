@@ -2,7 +2,6 @@
   'use strict';
 
   const OLD_KEY = 'aadya-ledger-v1'; // Whole-ledger copy kept by earlier versions.
-  const CACHE_KEY = 'aadya-ledger-v2';
   const Core = globalThis.AadyaCore || (typeof require === 'function' ? require('./ledger-core.js') : null);
   const Sync = globalThis.AadyaSync || (typeof require === 'function' ? require('./ledger-sync.js') : null);
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -145,7 +144,8 @@
   const unsavedChanges = () => Sync.diff(base, state, { defaults: defaultState() });
   const unsavedKey = email => `aadyaUnsaved:${email}`;
 
-  // The Access site keeps a copy for offline use. Direct login stores nothing.
+  // Customer details never stay on the phone. The Access site keeps only changes
+  // that are not saved online yet. Direct login keeps nothing.
   function readLocal(key) {
     if (directLogin) return null;
     try { return JSON.parse(localStorage.getItem(key)); }
@@ -158,25 +158,8 @@
       return true;
     } catch (error) { console.warn('Browser storage is full', error); return false; }
   }
-  function keepBase() {
-    // Unsaved changes matter more than the offline copy when space runs out.
-    if (!writeLocal(CACHE_KEY, { user: currentUserEmail, revision: cloudRevision, state: base })) writeLocal(CACHE_KEY, null);
-  }
   function keepUnsaved(changes = unsavedChanges()) {
-    if (directLogin) return;
-    const value = changes.length ? changes : null;
-    if (writeLocal(unsavedKey(currentUserEmail), value)) return;
-    writeLocal(CACHE_KEY, null);
-    if (!writeLocal(unsavedKey(currentUserEmail), value)) toast('This phone is out of storage. Stay online until your changes are saved.');
-  }
-
-  function loadLocal() {
-    const cached = readLocal(CACHE_KEY);
-    if (!cached?.state) return;
-    currentUserEmail = String(cached.user || '');
-    base = { ...Sync.emptyLedger(), ...cached.state };
-    cloudRevision = Number(cached.revision || 0);
-    rebuild(readLocal(unsavedKey(currentUserEmail)) || []);
+    if (!writeLocal(unsavedKey(currentUserEmail), changes.length ? changes : null)) toast('This phone is out of storage. Stay online until your changes are saved.');
   }
 
   // Show the confirmed copy plus this device's unsaved changes.
@@ -227,7 +210,7 @@
 
   async function sendToLedger(body) {
     const response = await fetch('/api/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (directLogin && response.status === 401) { lockLedger(); return null; }
+    if (response.status === 401) { lockLedger(); return null; }
     const result = await response.json();
     if (response.ok) return result;
     const error = new Error(result.error || 'Online save failed');
@@ -262,7 +245,7 @@
       baseVersion += 1;
       const left = unsavedChanges();
       pendingSave = left.length > 0;
-      keepBase(); keepUnsaved(left);
+      keepUnsaved(left);
       if (isAdmin() && result.role !== 'admin') { currentUserRole = 'operator'; applyRoleUi(); }
       if (rejected.size) renderAll({ background: true });
       else if (isAdmin() && activeView === 'dashboard') renderDashboard();
@@ -271,7 +254,7 @@
     } catch (error) {
       console.warn(error);
       pendingSave = true;
-      cloudStatus = directLogin ? 'Unsaved · keep this tab open' : navigator.onLine ? 'Online save pending' : 'Offline · local copy safe';
+      cloudStatus = directLogin ? 'Unsaved · keep this tab open' : navigator.onLine ? 'Online save pending' : 'Offline · changes kept on this phone';
       if (error.status) toast(error.message);
     } finally { cloudSaving = false; updateConnection(); }
     if (behind) await pullOnlineState({ force: true });
@@ -283,7 +266,7 @@
     const asked = baseVersion;
     try {
       const response = await fetch(`/api/state?since=${cloudRevision}`, { cache: 'no-store' });
-      if (directLogin && response.status === 401) return lockLedger();
+      if (response.status === 401 && (directLogin || !initial)) return lockLedger();
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Online ledger unavailable');
       // A save finished while this was loading, so this copy is already old.
@@ -301,7 +284,6 @@
       renderUsers(result.users || []);
       if (JSON.stringify(extraRoutes) !== JSON.stringify(result.routes || [])) {
         extraRoutes = result.routes || [];
-        writeLocal('aadyaRoutes', extraRoutes);
         renderRouteSelects();
       }
       applyRoleUi();
@@ -314,7 +296,7 @@
         cloudRevision = Number(result.revision || 0);
         baseVersion += 1;
         rebuild(unsaved);
-        keepBase(); keepUnsaved();
+        keepUnsaved();
         if (!initial) {
           renderAll({ background: true });
           if (changed) toast('Updated with changes from another device.');
@@ -325,7 +307,8 @@
         const old = readLocal(OLD_KEY);
         if (old?.settings && Array.isArray(old.customers)) { state = withDefaults(old); pendingSave = true; }
       }
-      if (result.state) writeLocal(OLD_KEY, null); // Replaced by the copy kept above.
+      // Clear the full copies that earlier versions left on this phone.
+      if (result.state) for (const key of [OLD_KEY, 'aadya-ledger-v2', 'aadyaRoutes']) writeLocal(key, null);
       if (result.owner && result.complaintAlert?.date === farmToday() && result.complaintAlert.id !== lastComplaint) {
         lastComplaint = result.complaintAlert.id;
         toast('New milk complaint. Open Dashboard → New feedback to call the customer.');
@@ -333,9 +316,9 @@
       cloudStatus = pendingSave ? 'Saving online…' : 'Saved online · shared';
       if (pendingSave) { clearTimeout(cloudSaveTimer); cloudSaveTimer = setTimeout(pushOnlineState, 250); }
     } catch (error) {
-      if (initial && directLogin) throw error;
-      console.warn(error); cloudStatus = navigator.onLine ? 'Could not reach online ledger' : 'Offline · local copy safe';
-      if (initial || isAdmin()) { currentUserRole = 'operator'; applyRoleUi(); }
+      if (initial) throw error; // Never open without the real ledger.
+      console.warn(error); cloudStatus = navigator.onLine ? 'Could not reach online ledger' : 'Offline · changes kept on this phone';
+      if (isAdmin()) { currentUserRole = 'operator'; applyRoleUi(); }
     }
     updateConnection();
   }
@@ -779,7 +762,6 @@
       form.reset();
       if (action === 'route' && result.routes) {
         extraRoutes = result.routes;
-        if (!directLogin) localStorage.setItem('aadyaRoutes', JSON.stringify(extraRoutes));
         renderRouteSelects();
         if (!stopDraft) {
           $('#orderRoute').value = extraRoutes.at(-1).id;
@@ -2148,7 +2130,7 @@
     window.addEventListener('afterprint', () => document.body.classList.remove('printing-slips'));
   }
 
-  function updateConnection() { const pill = $('#connectionPill'); if (pill) pill.lastChild.textContent = ` ${navigator.onLine ? cloudStatus : directLogin ? 'Offline · keep this tab open' : 'Offline · local copy safe'}`; }
+  function updateConnection() { const pill = $('#connectionPill'); if (pill) pill.lastChild.textContent = ` ${navigator.onLine ? cloudStatus : directLogin ? 'Offline · keep this tab open' : 'Offline · changes kept on this phone'}`; }
 
   function registerWebMcp() {
     const context = document.modelContext; if (!context?.registerTool) return;
@@ -2193,10 +2175,7 @@
         await setup();
       }
     }
-    if (directLogin === false) {
-      loadLocal();
-      extraRoutes = JSON.parse(localStorage.getItem('aadyaRoutes') || '[]');
-    } else if (directLogin === true) {
+    if (directLogin === true) {
       $('#logout').hidden = false;
       $('#logout').onclick = async () => {
         if (pendingSave || cloudSaving) return toast('Wait for your changes to save before signing out.');
@@ -2211,7 +2190,7 @@
       window.addEventListener('beforeunload', event => {
         if (!signedOut && (pendingSave || cloudSaving)) { event.preventDefault(); event.returnValue = true; }
       });
-    } else throw new Error('Unknown login configuration');
+    } else if (directLogin !== false) throw new Error('Unknown login configuration');
     await pullOnlineState({ initial: true });
     if (signedOut) return;
     $('#authStatus').hidden = true;

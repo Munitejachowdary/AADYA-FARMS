@@ -14,10 +14,10 @@ A private, mobile-friendly milk delivery ledger for Aadya Farms. Customer, deliv
 
 ## Saving and sharing
 
-Each device sends only the records it added, edited or deleted. The server applies them to the current ledger, so people can work at the same time and drivers can work offline.
+Each device sends only the records it added, edited or deleted. The server applies them to the current ledger, so people can work at the same time, and a driver with the app open can keep working without signal.
 
 - If two people change the same record, the first save stays. The second person sees which change was not saved.
-- Unsaved work stays on the phone (original site) until it is saved. On the direct login site, keep the tab open until the header shows `Saved online · shared`.
+- Phones do not keep a copy of the ledger. Only unsaved work stays on the phone (original site) until it is saved. On the direct login site, keep the tab open until the header shows `Saved online · shared`.
 - **Restore backup** and **Erase** change the ledger for everyone. They need an admin and a connection.
 - **Settings → Who changed what** lists recent changes once the ledger uses the new storage.
 
