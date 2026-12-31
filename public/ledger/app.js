@@ -298,7 +298,7 @@
       $('#routePermission').hidden = !!result.owner;
       $('#moveLedger').hidden = result.storage !== 'row';
       $('#settingsAccount').textContent = 'Signed in as ' + currentUserEmail + (result.owner ? ' · Owner' : '');
-      $('#userList').innerHTML = (result.users || []).map(user => `<p>${escapeHtml(user.email)} · ${escapeHtml(user.role)}${setupEnabled ? ` <button class="text-btn" type="button" data-invite="${escapeHtml(user.email)}">Setup link</button>` : ''}</p>`).join('');
+      renderUsers(result.users || []);
       if (JSON.stringify(extraRoutes) !== JSON.stringify(result.routes || [])) {
         extraRoutes = result.routes || [];
         writeLocal('aadyaRoutes', extraRoutes);
@@ -792,6 +792,53 @@
       toast(action === 'user' ? 'User added.' : 'Route added.');
     } catch (error) { toast(error.message); }
     finally { button.disabled = false; }
+  }
+
+  let shownUsers = '';
+  function renderUsers(users) {
+    const list = $('#userList'), key = JSON.stringify([users, setupEnabled]);
+    if (key === shownUsers) return; // Do not close a role menu that is open.
+    shownUsers = key;
+    list.replaceChildren(...users.map(user => {
+      const row = document.createElement('div'), name = document.createElement('span');
+      row.className = 'user-row';
+      name.textContent = user.email;
+      row.append(name);
+      if (user.email === currentUserEmail) row.append(' · Owner');
+      else {
+        const role = document.createElement('select');
+        role.setAttribute('aria-label', `Role for ${user.email}`);
+        role.append(new Option('Operator', 'operator'), new Option('Admin', 'admin'));
+        role.value = user.role;
+        role.onchange = () => changeUser(user.email, role.value);
+        const remove = document.createElement('button');
+        remove.type = 'button'; remove.className = 'text-btn danger'; remove.textContent = 'Remove';
+        remove.onclick = () => changeUser(user.email, 'removed');
+        row.append(role, remove);
+      }
+      if (setupEnabled) {
+        const link = document.createElement('button');
+        link.type = 'button'; link.className = 'text-btn'; link.textContent = 'Setup link'; link.dataset.invite = user.email;
+        row.append(link);
+      }
+      return row;
+    }));
+  }
+
+  async function changeUser(email, role) {
+    const question = role === 'removed' ? `${email} will be signed out on every device and cannot open the ledger again. Records they entered are kept.`
+      : role === 'admin' ? `${email} will be able to change settings, delete customers and restore or erase the ledger.`
+        : `${email} will no longer see the Dashboard or Settings.`;
+    try {
+      if (await showConfirm(role === 'removed' ? 'Remove this user?' : `Change to ${role}?`, question)) {
+        const response = await fetch('/api/state', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'role', email, role }) });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        toast(role === 'removed' ? 'User removed.' : 'Role changed.');
+      }
+    } catch (error) { toast(error.message); }
+    shownUsers = ''; // Draw the list again so it shows what is really saved.
+    await pullOnlineState({ force: true });
   }
 
   async function postMove(run) {

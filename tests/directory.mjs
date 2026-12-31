@@ -6,7 +6,9 @@ import test from 'node:test';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 
 const sqlite = new DatabaseSync(':memory:');
-sqlite.exec(readFileSync(new URL('../drizzle/0000_long_lady_bullseye.sql', import.meta.url), 'utf8'));
+for (const name of ['0000_long_lady_bullseye', '0001_login_sessions', '0002_password_setup']) {
+  sqlite.exec(readFileSync(new URL(`../drizzle/${name}.sql`, import.meta.url), 'utf8'));
+}
 export function getDb() {
   return drizzle(async (sql, args) => {
     const statement = sqlite.prepare(sql);
@@ -26,10 +28,14 @@ const hooks = registerHooks({
   }
 });
 
-test('only the owner can add accounts and routes, and only the owner sees account emails', async () => {
-  const { GET, PATCH } = await import('../app/api/state/route.ts');
+let GET, PATCH;
+test.before(async () => {
+  ({ GET, PATCH } = await import('../app/api/state/route.ts'));
   hooks.deregister();
-  const create = async body => (await PATCH(new Request("https://example.com/api/state", { method: "PATCH", body: JSON.stringify(body) }))).status;
+});
+const create = async body => (await PATCH(new Request("https://example.com/api/state", { method: "PATCH", body: JSON.stringify(body) }))).status;
+
+test('only the owner can add accounts and routes, and only the owner sees account emails', async () => {
   const route = { action: 'route', name: 'East' };
   const account = { action: 'user', email: 'driver@example.com', role: 'operator' };
   email = 'aadyafarms08@gmail.com';
@@ -50,4 +56,36 @@ test('only the owner can add accounts and routes, and only the owner sees accoun
     assert.equal(await create(route), 403);
     assert.equal(await create(account), 403);
   }
+});
+
+test('the owner can change roles and remove anyone except themselves', async () => {
+  const owner = 'aadyafarms08@gmail.com';
+  const roleOf = async address => { email = address; const response = await GET(); return response.status === 200 ? (await response.json()).role : response.status; };
+  const change = async (address, role, as = owner) => { email = as; return create({ action: 'role', email: address, role }); };
+  const builtIn = 'durusandeeps@gmail.com', added = 'driver@example.com';
+  assert.equal(await roleOf(builtIn), 'operator');
+  assert.equal(await change(builtIn, 'admin'), 200);
+  assert.equal(await roleOf(builtIn), 'admin');
+  assert.equal(await change(added, 'removed', builtIn), 403, 'other admins cannot manage users');
+  for (const address of [builtIn, added]) {
+    sqlite.prepare('INSERT INTO login_sessions (digest, email, expires) VALUES (?, ?, ?)').run('s' + address, address, Date.now() + 1e6);
+    sqlite.prepare('INSERT INTO login_passwords (email, salt, verifier) VALUES (?, ?, ?)').run(address, 'x', 'y');
+    sqlite.prepare('INSERT INTO login_setup (email, digest, expires) VALUES (?, ?, ?)').run(address, 'd' + address, Date.now() + 1e6);
+    assert.equal(await change(address, 'removed'), 200);
+    assert.equal(await roleOf(address), 401);
+    for (const table of ['login_sessions', 'login_passwords', 'login_setup']) {
+      assert.equal(sqlite.prepare(`SELECT count(*) AS n FROM ${table} WHERE email = ?`).get(address).n, 0, table);
+    }
+    assert.equal(await change(address, 'admin'), 400, 'a removed account must be added again');
+  }
+  email = owner;
+  const { users } = await (await GET()).json();
+  assert.ok(users.every(user => user.role === 'admin' || user.role === 'operator'));
+  assert.ok(!users.some(user => user.email === builtIn || user.email === added));
+  assert.equal(await create({ action: 'user', email: builtIn, role: 'operator' }), 200);
+  assert.equal(await roleOf(builtIn), 'operator');
+  assert.equal(await change(owner, 'removed'), 400);
+  assert.equal(await change(owner, 'operator'), 400);
+  assert.equal(await change('muniteja@mcsquared.ai', 'boss'), 400);
+  assert.equal(await roleOf(owner), 'admin');
 });

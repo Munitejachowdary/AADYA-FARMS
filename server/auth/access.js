@@ -1,4 +1,6 @@
 export const OWNER = "aadyafarms08@gmail.com";
+// The first accounts. The owner can change or remove all of them in Settings except
+// their own; those choices are saved in the directory and win over this list.
 export const USER_ROLES = Object.freeze({
   [OWNER]: "admin",
   "muniteja@mcsquared.ai": "admin",
@@ -9,7 +11,15 @@ export const USER_ROLES = Object.freeze({
 
 export function getRoleForEmail(email, users = []) {
   const key = String(email || "").trim().toLowerCase();
-  return normalizeRole(Object.hasOwn(USER_ROLES, key) ? USER_ROLES[key] : users.find(user => user.email === key)?.role);
+  if (key === OWNER) return "admin";
+  const saved = users.find(user => user.email === key);
+  return normalizeRole(saved ? saved.role : Object.hasOwn(USER_ROLES, key) ? USER_ROLES[key] : null);
+}
+
+// Everyone who can sign in now. A removed account stays in the directory as "removed".
+export function activeUsers(users = []) {
+  const emails = new Set([...Object.keys(USER_ROLES), ...users.map(user => user.email)]);
+  return [...emails].map(email => ({ email, role: getRoleForEmail(email, users) })).filter(user => user.role);
 }
 
 export function normalizeRole(role) {

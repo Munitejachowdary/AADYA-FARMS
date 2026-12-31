@@ -59,7 +59,7 @@ const scripts = ['ledger-core.js', 'ledger-sync.js', 'app.js'].map(name =>
   [name, readFileSync(new URL(`public/ledger/${name}`, root), 'utf8')]);
 export async function device(as, { direct = false, storage = new Map(), online = true } = {}) {
   const phone = { online, storage, direct, notices: [], hold: null };
-  const element = () => {
+  const element = selector => {
     const values = { textContent: '', value: '', hidden: false, dataset: {}, style: {}, children: [], options: [] };
     const target = function () {};
     return new Proxy(target, {
@@ -68,7 +68,7 @@ export async function device(as, { direct = false, storage = new Map(), online =
         if (key === Symbol.toPrimitive) return () => '';
         if (key === Symbol.iterator) return () => [][Symbol.iterator]();
         if (key === 'then') return undefined;
-        if (key === 'append') return item => phone.notices.push(item.textContent);
+        if (key === 'append') return item => { if (selector === '#syncNotice ul') phone.notices.push(item.textContent); };
         if (key === 'querySelector' || key === 'closest' || key === 'namedItem') return () => element();
         if (key === 'querySelectorAll') return () => [];
         if (key === 'elements') return values.elements ||= new Proxy({ namedItem: () => element() }, { get: (fields, name) => fields[name] ||= element() });
@@ -83,14 +83,14 @@ export async function device(as, { direct = false, storage = new Map(), online =
   const elements = new Map();
   const find = selector => {
     if (/:checked|#deliver/.test(selector)) return null;
-    if (!elements.has(selector)) elements.set(selector, element());
+    if (!elements.has(selector)) elements.set(selector, element(selector));
     return elements.get(selector);
   };
   const timers = new Map();
   let timer = 0;
   const context = vm.createContext({
     console: { ...console, warn() {}, error() {} }, Intl, URL, URLSearchParams, Date, Math, JSON, queueMicrotask, structuredClone, innerHeight: 800,
-    CSS: { escape: value => value }, FormData: class { entries() { return []; } },
+    CSS: { escape: value => value }, Option: function () { return element(); }, FormData: class { entries() { return []; } },
     document: { querySelector: find, querySelectorAll: () => [], createElement: element, addEventListener() {}, body: element() },
     navigator: { get onLine() { return phone.online; } },
     location: { search: '', pathname: '/', replace(url) { phone.left = url; }, reload() {} }, history: { replaceState() {} },

@@ -1,8 +1,4 @@
-import { and, eq } from "drizzle-orm";
-import { currentUser } from "../../../server/auth/directory";
-import { getDb } from "../../../db";
-import { ledgerState } from "../../../db/schema";
-import { getRoleForEmail } from "../../../server/auth/access.js";
+import { changeDirectory, currentUser } from "../../../server/auth/directory";
 import { feedbackPrompts, relayReady } from "../../../server/agent/notify";
 import { istDate } from "../../../server/agent/lib";
 import { checkerFor, parseChanges, parseLedger } from "../../../server/ledger/rules";
@@ -18,31 +14,9 @@ function foreignOrigin(request: Request) {
 export async function PATCH(request: Request) {
   if (foreignOrigin(request)) return Response.json({ error: "Invalid origin." }, { status: 403 });
   const user = await currentUser();
-  if (!user?.info.owner) return Response.json({ error: "Only the owner can add users or routes." }, { status: 403 });
-  const input = await request.json().catch(() => null) as Record<string, unknown> | null;
-  const invalid = (error: string) => Response.json({ error }, { status: 400 });
-  const { users, routes } = user.directory;
-  if (input?.action === "user") {
-    const email = String(input.email ?? "").trim().toLowerCase();
-    if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
-        (input.role !== "admin" && input.role !== "operator")) return invalid("Check the email and role.");
-    if (getRoleForEmail(email, users)) return invalid("This account already has access.");
-    users.push({ email, role: input.role });
-  } else if (input?.action === "route") {
-    const name = String(input.name ?? "").trim();
-    const partner = String(input.partner ?? "").trim();
-    if (!name || name.length > 80 || partner.length > 80) return invalid("Enter a route name and use up to 80 characters per field.");
-    if (routes.some(route => route.name.toLowerCase() === name.toLowerCase())) return invalid("Route already exists.");
-    routes.push({ id: crypto.randomUUID(), name, partner });
-  } else return invalid("Choose a user or route.");
-  const db = getDb();
-  const values = { data: JSON.stringify(user.directory), updatedAt: new Date().toISOString(), updatedBy: user.email };
-  const saved = user.revision
-    ? await db.update(ledgerState).set({ ...values, revision: user.revision + 1 })
-        .where(and(eq(ledgerState.id, 2), eq(ledgerState.revision, user.revision))).returning()
-    : await db.insert(ledgerState).values({ id: 2, ...values }).onConflictDoNothing().returning();
-  if (!saved.length) return Response.json({ error: "Another change was saved. Please retry." }, { status: 409 });
-  return Response.json({ ok: true, routes: input.action === "route" ? routes : undefined });
+  if (!user?.info.owner) return Response.json({ error: "Only the owner can change users or routes." }, { status: 403 });
+  const { status, error, routes } = await changeDirectory(user, await request.json().catch(() => null) as Record<string, unknown> | null);
+  return Response.json(error ? { error } : { ok: true, routes }, { status });
 }
 
 const headers = { "Cache-Control": "private, no-store" };

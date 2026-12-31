@@ -44,7 +44,7 @@ for daily access. Existing users can select **First sign-in or forgot password?*
 to verify through the original Access-protected Worker, then choose a password
 of 10–128 characters. The original site also offers **Set password** in its menu.
 
-Only the owner can add users or routes under **Settings → Users or Settings → Delivery routes**.
+Only the owner can manage users or routes under **Settings → Users or Settings → Delivery routes**.
 Choose Admin or Operator when creating a user. Send the displayed setup link
 privately to the intended user. For an existing account use **Setup link** beside
 its email. Links are single-use, valid for 30 minutes, and replaced when a new
@@ -58,7 +58,11 @@ requires a connection to open the ledger. Keep the tab open until saves complete
 Users and routes live in ledger_state row 2. Ledger backups exclude the directory
 and all login credentials, setup tokens and sessions.
 
-The built-in accounts are listed below. Unmarked accounts are admins.
+The owner can change a role or remove a user in the same place. Removing ends
+that person's sessions and deletes their password. The original site also has a
+Cloudflare Access list: take the email off that list too.
+
+The first accounts are listed below. Unmarked accounts are admins.
 
 - `aadyafarms08@gmail.com` (owner)
 - `durusandeeps@gmail.com` (operator)

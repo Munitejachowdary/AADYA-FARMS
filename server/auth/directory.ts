@@ -1,13 +1,13 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getAuthenticatedUser } from "./authenticated-user";
 import { getDb } from "../../db";
-import { ledgerState } from "../../db/schema";
-import { OWNER, USER_ROLES, getRoleForEmail } from "./access.js";
+import { ledgerState, loginSessions, passwords, setupLinks } from "../../db/schema";
+import { OWNER, activeUsers, getRoleForEmail } from "./access.js";
 
 type UserRole = "admin" | "operator";
 
 type Directory = {
-  users: { email: string; role: UserRole }[];
+  users: { email: string; role: UserRole | "removed" }[];
   routes: { id: string; name: string; partner: string }[];
 };
 
@@ -24,6 +24,52 @@ export async function directoryUser(address: string) {
   const email = address.trim().toLowerCase();
   const role = getRoleForEmail(email, directory.users);
   const owner = email === OWNER;
-  const users = owner ? [...Object.entries(USER_ROLES).map(([email, role]) => ({ email, role })), ...directory.users] : undefined;
+  const users = owner ? activeUsers(directory.users) : undefined;
   return role ? { email, role, directory, revision: row?.revision, info: { owner, users, routes: directory.routes } } : null;
+}
+
+type Result = { status: number; error?: string; routes?: Directory["routes"] };
+
+// Owner only: add a user or route, change a role, or remove a user.
+export async function changeDirectory(owner: NonNullable<Awaited<ReturnType<typeof currentUser>>>, input: Record<string, unknown> | null): Promise<Result> {
+  const invalid = (error: string) => ({ status: 400, error });
+  const { users, routes } = owner.directory;
+  const email = String(input?.email ?? "").trim().toLowerCase();
+  const setRole = (role: Directory["users"][number]["role"]) => {
+    const saved = users.find(user => user.email === email);
+    if (saved) saved.role = role; else users.push({ email, role });
+  };
+  if (input?.action === "user") {
+    if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
+        (input.role !== "admin" && input.role !== "operator")) return invalid("Check the email and role.");
+    if (getRoleForEmail(email, users)) return invalid("This account already has access.");
+    setRole(input.role);
+  } else if (input?.action === "role") {
+    if (email === OWNER) return invalid("The owner account always stays an admin.");
+    if (!getRoleForEmail(email, users)) return invalid("This account does not have access.");
+    if (input.role !== "admin" && input.role !== "operator" && input.role !== "removed") return invalid("Choose a role.");
+    setRole(input.role);
+  } else if (input?.action === "route") {
+    const name = String(input.name ?? "").trim();
+    const partner = String(input.partner ?? "").trim();
+    if (!name || name.length > 80 || partner.length > 80) return invalid("Enter a route name and use up to 80 characters per field.");
+    if (routes.some(route => route.name.toLowerCase() === name.toLowerCase())) return invalid("Route already exists.");
+    routes.push({ id: crypto.randomUUID(), name, partner });
+  } else return invalid("Choose a user or route.");
+
+  const db = getDb();
+  const values = { data: JSON.stringify(owner.directory), updatedAt: new Date().toISOString(), updatedBy: owner.email };
+  const saved = owner.revision
+    ? await db.update(ledgerState).set({ ...values, revision: owner.revision + 1 })
+        .where(and(eq(ledgerState.id, 2), eq(ledgerState.revision, owner.revision))).returning()
+    : await db.insert(ledgerState).values({ id: 2, ...values }).onConflictDoNothing().returning();
+  if (!saved.length) return { status: 409, error: "Another change was saved. Please retry." };
+  if (input.action === "user" || input.role === "removed") {
+    // Access has already ended above. This also forgets the old password and links,
+    // so somebody added again later starts with a new setup link.
+    await db.delete(loginSessions).where(eq(loginSessions.email, email));
+    await db.delete(setupLinks).where(eq(setupLinks.email, email));
+    await db.delete(passwords).where(eq(passwords.email, email));
+  }
+  return { status: 200, routes: input.action === "route" ? routes : undefined };
 }
