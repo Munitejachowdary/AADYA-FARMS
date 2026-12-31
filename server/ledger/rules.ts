@@ -18,6 +18,10 @@ function wrongAmount(row: Record<string, unknown>, quantity: unknown) {
   return Math.abs(Number(row.amount) - units * Number(row.rate)) > 0.011;
 }
 
+// Far above any real milk round, and low enough to catch a slipped finger.
+const MAX_AMOUNT = 10_000_000;
+const sensible = (...values: unknown[]) => values.every(value => value === undefined || (finite(value) && value >= 0 && value <= MAX_AMOUNT));
+
 // The basics that every screen and report relies on.
 function brokenRecord(collection: string, row: Record<string, unknown>): string | null {
   const dated = core.validDate(row.date);
@@ -63,6 +67,7 @@ function recordError({ collection, id, after }: Change, current: unknown): strin
   // The amount must match quantity x rate, except on an older record where neither is being changed.
   const old = isObject(current) ? current : {};
   const repriced = (...fields: string[]) => ["amount", "rate", ...fields].some(field => old[field] !== after[field]);
+  if (repriced("quantity", "litres") && !sensible(after.amount, after.rate, after.quantity, after.litres)) return "Enter amounts from 0 to 1 crore.";
   if (collection === "entries" && repriced("quantity", "unit", "item") && wrongAmount(after, after.quantity)) return "The amount does not match the quantity and rate.";
   if (collection === "farmerCollections" && repriced("litres") && wrongAmount(after, after.litres)) return "The amount does not match the litres and rate.";
   return null;

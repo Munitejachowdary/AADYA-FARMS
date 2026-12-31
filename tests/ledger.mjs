@@ -36,6 +36,24 @@ test('the server refuses records that would break the app or change money', asyn
   assert.equal((await call('GET', '/api/dashboard?month=2026-12')).due, 140);
 });
 
+test('dues cannot be hidden with negative or absurd amounts, and issued bill numbers stay', async () => {
+  for (const storage of ['row', 'tables']) {
+    await reset(storage, { ...fixture(), invoiceNumbers: { 'ravi_2026-12': 'AF-1' }, entries: [milk('odd', 'ravi', '2026-12-01', { quantity: -1, amount: -80 })] });
+    const refused = async (change, as = OPERATOR) => (await save([change], as)).rejected[0]?.reason;
+    for (const as of [OPERATOR, OWNER]) {
+      assert.match(await refused(add('entries', milk('n', 'ravi', '2026-12-05', { quantity: -10, amount: -800 })), as), /0 to 1 crore/);
+      assert.match(await refused(add('entries', milk('n', 'ravi', '2026-12-05', { quantity: -10, rate: -80, amount: 800 })), as), /0 to 1 crore/);
+      assert.match(await refused(add('payments', { id: 'p', customerId: 'ravi', date: '2026-12-02', amount: 1e300 }), as), /0 to 1 crore/);
+    }
+    const number = { collection: 'invoiceNumbers', id: 'ravi_2026-12', before: 'AF-1', after: 'AF-2' };
+    assert.match(await refused(number), /cannot change a bill number/);
+    assert.equal(await refused({ collection: 'invoiceNumbers', id: 'sita_2026-12', before: null, after: 'AF-3' }), undefined);
+    assert.equal(await refused(number, OWNER), undefined);
+    const odd = (await read()).entries[0];
+    assert.equal(await refused({ collection: 'entries', id: 'odd', before: odd, after: { ...odd, notes: 'fix' } }), undefined, 'an old odd record can still get a note');
+  }
+});
+
 test('old open pages are told to reload and cannot overwrite the ledger', async () => {
   await reset('row');
   const result = await call('PUT', '/api/state', { state: { ...fixture(), entries: [] } });

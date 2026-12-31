@@ -30,8 +30,9 @@ export function normalizeRole(role) {
 
 // Returns why an operator may not make this change, or null when it is allowed.
 // "deletions" is how many records of the same kind this one save deletes.
-export function operatorChangeError({ collection, after }, deletions) {
+export function operatorChangeError({ collection, before, after }, deletions) {
   if (collection === "settings") return "Only an admin can change business settings.";
+  if (collection === "invoiceNumbers" && before !== null && after !== null) return "Operators cannot change a bill number.";
   if (after !== null) return null;
   if (collection === "customers") return "Operators cannot delete customer profiles.";
   if (collection === "farmers") return "Operators cannot delete farmer profiles.";
