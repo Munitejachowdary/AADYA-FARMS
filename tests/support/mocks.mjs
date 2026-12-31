@@ -10,14 +10,14 @@ export const root = new URL('../../', import.meta.url);
 
 // The D1 engine that Wrangler ships with. Wrangler's own proxy makes one slow call
 // per statement, so this small Worker runs a whole batch in one call instead.
-const { Miniflare } = createRequire(createRequire(import.meta.url).resolve('wrangler'))('miniflare');
-const engine = new Miniflare({ modules: true, compatibilityDate: '2026-05-15', d1Databases: ['DB'], script: `export default { async fetch(request, env) {
+const { Miniflare, convertV4MiniflareOptions } = createRequire(createRequire(import.meta.url).resolve('wrangler'))('miniflare');
+const engine = new Miniflare(convertV4MiniflareOptions({ modules: true, compatibilityDate: '2026-05-15', d1Databases: ['DB'], script: `export default { async fetch(request, env) {
   const { mode, list } = await request.json();
   try {
     const statements = list.map(({ sql, values }) => values.length ? env.DB.prepare(sql).bind(...values) : env.DB.prepare(sql));
     return Response.json({ value: mode === 'batch' ? await env.DB.batch(statements) : await statements[0][mode]() });
   } catch (error) { return Response.json({ error: error.message }); }
-} }` });
+} }` }));
 async function run(mode, list) {
   const response = await engine.dispatchFetch('http://d1.test/', { method: 'POST', body: JSON.stringify({ mode, list }) });
   const { value, error } = await response.json();
