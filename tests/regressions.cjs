@@ -341,3 +341,8 @@ test('two bills never share an invoice number', () => {
     assert.equal(second, 'AF-202609-325000');
   } finally { Math.random = random; }
 });
+
+test('WhatsApp links always carry the country code', () => {
+  for (const phone of ['9876543210', '09876543210', '+91 98765 43210', '919876543210']) assert.equal(core.whatsAppNumber(phone), '919876543210');
+  assert.equal(core.whatsAppNumber(''), '');
+});

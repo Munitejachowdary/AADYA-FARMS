@@ -237,6 +237,12 @@
     return true;
   }
 
+  // WhatsApp needs the country code. Numbers are usually saved as ten digits.
+  function whatsAppNumber(phone) {
+    const digits = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
+    return digits.length === 10 ? '91' + digits : digits;
+  }
+
   function validMonth(value) { return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(value || '')); }
 
   function farmerMonthSummary(data, farmerId, month) {
@@ -281,7 +287,7 @@
       .map(customer => ({ customer, done: delivered.has(customer.id) }));
   }
 
-  const api = { routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
+  const api = { whatsAppNumber, routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
     supplyPauseRecords, addSupplyPause, removeSupplyPause, activeSupplyPause, addDailyEntries, markBottleReturned,
     saveFarmer, addFarmerCollection, farmerCollectionRecords, removeFarmerCollection, addFarmerPayment, farmerPaymentRecords, removeFarmerPayment, farmerMonthSummary, farmerMonthSummaries };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

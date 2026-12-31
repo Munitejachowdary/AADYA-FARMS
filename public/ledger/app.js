@@ -2098,7 +2098,7 @@
   }
 
   function openWhatsApp(phone, message) {
-    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    const cleanPhone = Core.whatsAppNumber(phone);
     if (!cleanPhone) return toast('Add this customer’s WhatsApp phone number first.');
     window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener');
   }
