@@ -1,0 +1,16 @@
+# Security headers for the pages and files. API answers get theirs in next.config.ts.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'
+
+# The ledger runs only its own scripts and talks only to its own server. Even if
+# harmful text got into a record, it could not run or send data anywhere.
+/ledger/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'self'
+
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
