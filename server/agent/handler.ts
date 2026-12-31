@@ -75,6 +75,7 @@ export async function handleAgent(channel: Channel, request: Request) {
   try {
     const webhook = channel === "whatsapp" || channel === "call";
     const staff = webhook ? null : await currentUser();
+    if (staff?.role === "driver") return json({ error: "Drivers can only record deliveries." }, 403);
     if (!webhook && (!staff || (request.headers.has("origin") && request.headers.get("origin") !== new URL(request.url).origin))) return denied();
     const raw = await readText(request, 65536);
     if (raw === null) return json({ error: "Message too large." }, 400);

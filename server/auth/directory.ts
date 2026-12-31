@@ -4,7 +4,8 @@ import { getDb } from "../../db";
 import { ledgerState, loginSessions, passwords, setupLinks } from "../../db/schema";
 import { OWNER, activeUsers, getRoleForEmail } from "./access.js";
 
-type UserRole = "admin" | "operator";
+type UserRole = "admin" | "operator" | "driver";
+const isRole = (role: unknown): role is UserRole => role === "admin" || role === "operator" || role === "driver";
 
 type Directory = {
   users: { email: string; role: UserRole | "removed" }[];
@@ -40,14 +41,13 @@ export async function changeDirectory(owner: NonNullable<Awaited<ReturnType<type
     if (saved) saved.role = role; else users.push({ email, role });
   };
   if (input?.action === "user") {
-    if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
-        (input.role !== "admin" && input.role !== "operator")) return invalid("Check the email and role.");
+    if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !isRole(input.role)) return invalid("Check the email and role.");
     if (getRoleForEmail(email, users)) return invalid("This account already has access.");
     setRole(input.role);
   } else if (input?.action === "role") {
     if (email === OWNER) return invalid("The owner account always stays an admin.");
     if (!getRoleForEmail(email, users)) return invalid("This account does not have access.");
-    if (input.role !== "admin" && input.role !== "operator" && input.role !== "removed") return invalid("Choose a role.");
+    if (!isRole(input.role) && input.role !== "removed") return invalid("Choose a role.");
     setRole(input.role);
   } else if (input?.action === "route") {
     const name = String(input.name ?? "").trim();

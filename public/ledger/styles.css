@@ -97,3 +97,4 @@
 .user-row span{flex:1 1 200px}
 .user-row select{width:auto;padding:6px 8px}
 .agent-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+body[data-role="driver"] .office-only{display:none!important}

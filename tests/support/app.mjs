@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 import { OWNER, db, root, signIn } from './mocks.mjs';
 
-export { ADMIN, OPERATOR, OWNER, close, db, env } from './mocks.mjs';
+export { ADMIN, OPERATOR, OWNER, close, db, env, signIn } from './mocks.mjs';
 
 const migrations = readdirSync(new URL('drizzle/', root)).filter(name => name.endsWith('.sql')).sort()
   .map(name => readFileSync(new URL(`drizzle/${name}`, root), 'utf8').split('--> statement-breakpoint')).flat();

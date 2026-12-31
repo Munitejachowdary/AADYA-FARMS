@@ -2,6 +2,7 @@ import { changeDirectory, currentUser } from "../../../server/auth/directory";
 import { feedbackPrompts, relayReady } from "../../../server/agent/notify";
 import { istDate } from "../../../server/agent/lib";
 import { checkerFor, parseChanges, parseLedger } from "../../../server/ledger/rules";
+import { forDriver } from "../../../server/ledger/limits";
 import { ledgerStore } from "../../../server/ledger/store";
 import { LedgerBusy, LedgerFull } from "../../../server/ledger/types";
 import { readJson, readText } from "../../../server/request";
@@ -32,7 +33,7 @@ export async function GET(request?: Request) {
     const store = await ledgerStore();
     const since = request && new URL(request.url).searchParams.get("since");
     const reading = await store.read(since && /^\d{1,15}$/.test(since) && since !== "0" ? Number(since) : undefined);
-    return json({ ...user.info, ...reading, user: user.email, role: user.role,
+    return json({ ...user.info, ...(user.role === "driver" ? forDriver(reading) : reading), user: user.email, role: user.role,
       ...(user.info.owner ? { storage: store.kind, complaintAlert: await store.latestComplaint() } : {}) });
   } catch (error) {
     console.error("ledger GET failed", error);
@@ -76,7 +77,9 @@ export async function POST(request: Request) {
     const saved = await store.save(changes, user.email, { check: checkerFor(user.role, changes), mayCreate: user.role === "admin" });
     if (saved === "empty") return json({ error: "An admin must initialize the online ledger before an operator can save records." }, 403);
     try { await askForFeedback(store, saved); } catch { console.warn("Feedback notification unavailable"); }
-    const { revision, previousRevision, rejected } = saved;
+    const { revision, previousRevision } = saved;
+    // A refusal carries the current record. A driver may only receive deliveries.
+    const rejected = user.role === "driver" ? saved.rejected.map(row => row.collection === "entries" ? row : { ...row, current: null }) : saved.rejected;
     return json({ ok: true, revision, previousRevision, rejected, role: user.role });
   } catch (error) {
     if (error instanceof LedgerFull) return json({ error: "The ledger is full. The owner must move it to the new storage in Settings." }, 413);

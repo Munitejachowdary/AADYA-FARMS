@@ -1,12 +1,12 @@
 // Server rules, the move to tables, history and separation between farms.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ADMIN, OPERATOR, OWNER, add, call, close, db, env, fixture, milk, read, reset, save } from './support/app.mjs';
+import { ADMIN, OPERATOR, OWNER, add, call, close, db, device, env, fixture, milk, read, reset, save, signIn } from './support/app.mjs';
 
 const { tableStore } = await import('../server/ledger/table-store.ts');
 const { compare } = await import('../server/ledger/move.ts');
 const { handleAgent } = await import('../server/agent/handler.ts');
-const { istDate } = await import('../server/agent/lib.ts');
+const { addDays, istDate } = await import('../server/agent/lib.ts');
 
 test.after(close);
 const payment = (id, amount = 500) => ({ id, customerId: 'ravi', date: '2026-12-02', billMonth: '2026-12', amount, notes: '' });
@@ -52,6 +52,56 @@ test('dues cannot be hidden with negative or absurd amounts, and issued bill num
     const odd = (await read()).entries[0];
     assert.equal(await refused({ collection: 'entries', id: 'odd', before: odd, after: { ...odd, notes: 'fix' } }), undefined, 'an old odd record can still get a note');
   }
+});
+
+const DRIVER = 'driver@example.com';
+const today = istDate(), old = addDays(today, -40);
+const withPast = () => ({ ...fixture(), payments: [{ ...payment('paid'), date: old }], farmers: [{ id: 'f', name: 'Farmer' }], invoiceNumbers: { 'ravi_2026-12': 'AF-1' },
+  entries: [milk('past', 'ravi', old), milk('bottle', 'ravi', old, { bottleReturned: false }), milk('now', 'ravi', today)] });
+
+test('a driver receives and changes only the delivery round', async () => {
+  for (const storage of ['row', 'tables']) {
+    await reset(storage, withPast());
+    assert.equal((await call('PATCH', '/api/state', { action: 'user', email: DRIVER, role: 'driver' })).status, 200);
+    const all = await call('GET', '/api/state', undefined, DRIVER);
+    assert.equal(all.role, 'driver');
+    assert.deepEqual(all.state.entries.map(row => row.id), ['bottle', 'now']);
+    assert.equal(all.state.customers.length, 2);
+    for (const key of ['payments', 'farmers', 'farmerCollections', 'farmerPayments']) assert.deepEqual(all.state[key], [], key);
+    assert.deepEqual(all.state.invoiceNumbers, {});
+
+    // Later changes are filtered in the same way.
+    await save([add('payments', payment('p2')), add('entries', milk('late', 'ravi', old)), add('entries', milk('new', 'sita', today))], OWNER);
+    const next = await call('GET', `/api/state?since=${all.revision}`, undefined, DRIVER);
+    assert.doesNotMatch(JSON.stringify(next), /p2|"amount":500/);
+    assert.ok(JSON.stringify(next).includes('"new"'));
+    assert.ok(!next.state?.entries.some(row => row.id === 'late') && !next.changes?.some(row => row.id === 'late' && row.after));
+
+    const refusal = async change => (await save([change], DRIVER)).rejected[0];
+    assert.equal(await refusal(add('entries', milk('d1', 'sita', today))), undefined);
+    assert.equal(await refusal({ collection: 'entries', id: 'bottle', before: withPast().entries[1], after: { ...withPast().entries[1], bottleReturned: true, bottleReturnedAt: today } }), undefined);
+    assert.match((await refusal(add('entries', milk('d2', 'sita', old)))).reason, /today and yesterday/);
+    assert.match((await refusal({ collection: 'entries', id: 'past', before: withPast().entries[0], after: null })).reason, /today and yesterday/);
+    const guess = await refusal({ collection: 'payments', id: 'paid', before: null, after: payment('paid', 1) });
+    assert.match(guess.reason, /only record deliveries/);
+    assert.equal(guess.current, null, 'a refusal does not show the payment');
+    assert.equal((await call('GET', '/api/dashboard?month=2026-12', undefined, DRIVER)).status, 403);
+    signIn(DRIVER);
+    assert.equal((await handleAgent('new-order', new Request('https://farm.example/api/agent/new-order', { method: 'POST', body: '{}' }))).status, 403);
+  }
+});
+
+test('a phone reloads what it may see when its role changes', async () => {
+  await reset('tables', withPast());
+  const phone = await device(OPERATOR);
+  assert.equal(phone.state.payments.length, 1);
+  await call('PATCH', '/api/state', { action: 'role', email: OPERATOR, role: 'driver' });
+  await phone.pull();
+  assert.deepEqual([phone.state.payments.length, phone.state.farmers.length], [0, 0]);
+  await call('PATCH', '/api/state', { action: 'role', email: OPERATOR, role: 'operator' });
+  await phone.pull();
+  assert.equal(phone.state.payments.length, 1);
+  assert.equal(phone.pending, false);
 });
 
 test('old open pages are told to reload and cannot overwrite the ledger', async () => {

@@ -32,11 +32,11 @@
     <nav class="main-nav no-print" id="mainNavigation" aria-label="Main navigation">
       <button class="mobile-menu-close" id="mobileMenuClose" type="button" aria-label="Close navigation">✕ Close menu</button>
       <button class="nav-item" type="button" data-view="dashboard" data-admin-only hidden><span>⌂</span>Dashboard</button>
-      <button class="nav-item" type="button" data-view="customers"><span>♙</span>Customers</button>
-      <button class="nav-item" type="button" data-view="farmers"><span>♜</span>Farmers</button>
+      <button class="nav-item office-only" type="button" data-view="customers"><span>♙</span>Customers</button>
+      <button class="nav-item office-only" type="button" data-view="farmers"><span>♜</span>Farmers</button>
       <button class="nav-item" type="button" data-view="ledger"><span>＋</span>Add milk</button>
       <button class="nav-item" type="button" data-view="ride"><span>➜</span>Ride</button>
-      <button class="nav-item" type="button" data-view="invoices"><span>▤</span>Invoices</button>
+      <button class="nav-item office-only" type="button" data-view="invoices"><span>▤</span>Invoices</button>
       <button class="nav-item" type="button" data-view="settings" data-admin-only><span>⚙</span>Settings</button>
       <button class="nav-item" type="button" id="passwordSetup" hidden><span>⚿</span>Set password</button>
       <button class="nav-item" type="button" id="logout" hidden><span>↪</span>Sign out</button>
@@ -175,7 +175,7 @@
         <div class="page-head"><div><p class="eyebrow">DELIVERIES</p><h2>Delivery ledger</h2><p class="muted">Tick customers for today's delivery, or use a date range for a week or ten days.</p></div></div>
         <div class="two-column ledger-layout">
           <section class="panel sticky-panel">
-            <div class="segmented" role="tablist"><button class="active" type="button" data-entry-mode="daily">Daily list</button><button type="button" data-entry-mode="range">Date range</button><button type="button" data-entry-mode="csv">CSV</button><button type="button" data-entry-mode="payment">Payment</button></div>
+            <div class="segmented office-only" role="tablist"><button class="active" type="button" data-entry-mode="daily">Daily list</button><button type="button" data-entry-mode="range">Date range</button><button type="button" data-entry-mode="csv">CSV</button><button type="button" data-entry-mode="payment">Payment</button></div>
             <div id="entryDailyPanel">
               <form id="dailyListForm">
                 <div class="daily-toolbar"><label>Date<input id="dailyEntryDate" name="date" type="date" required></label><label>Delivery route<select id="dailyRouteFilter" data-route-select data-allow-all="true"></select></label><label>Find customer<input id="dailyCustomerSearch" type="search" placeholder="Name, address or phone"></label></div>
@@ -227,7 +227,7 @@
               <p class="field-help">A pending bottle stays here until you mark it returned.</p>
               <div class="table-wrap"><table class="payment-table"><thead><tr><th>Delivery date</th><th>Customer</th><th>Route</th><th>Action</th></tr></thead><tbody id="pendingBottleRows"></tbody></table></div>
             </section>
-            <section id="paymentHistory" class="payment-history" aria-labelledby="paymentHistoryTitle">
+            <section id="paymentHistory" class="payment-history office-only" aria-labelledby="paymentHistoryTitle">
               <div class="panel-head wrap"><div><p class="eyebrow">PAYMENTS RECEIVED</p><h3 id="paymentHistoryTitle">Payment history</h3></div><strong id="paymentsHistoryTotal">₹0</strong></div>
               <p class="field-help" id="paymentsHistorySummary"></p>
               <div class="table-wrap"><table class="payment-table"><thead><tr><th>Received date</th><th>Customer / note</th><th>Bill month</th><th>Received</th><th>Action</th></tr></thead><tbody id="paymentRows"></tbody></table></div>
@@ -309,9 +309,12 @@
         <section class="panel" id="ownerPanel" hidden>
           <div class="panel-head"><h3>Users</h3></div>
           <div class="two-column">
+            <div class="form-grid">
+              <p class="field-help span-2"><strong>Driver:</strong> customers, today’s ride and deliveries only. <strong>Operator:</strong> also farmers, invoices and payments. <strong>Admin:</strong> everything except managing users.</p>
+            </div>
             <form class="form-grid" data-create="user">
               <label>Email<input type="email" name="email" required maxlength="254"></label>
-              <label>Role<select name="role"><option value="operator">Operator</option><option value="admin">Admin</option></select></label>
+              <label>Role<select name="role"><option value="driver">Driver</option><option value="operator" selected>Operator</option><option value="admin">Admin</option></select></label>
               <button class="btn primary span-2">Add user</button>
               <div class="span-2 muted" id="userList" style="overflow-wrap:anywhere"></div>
             </form>

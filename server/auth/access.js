@@ -23,7 +23,7 @@ export function activeUsers(users = []) {
 }
 
 export function normalizeRole(role) {
-  if (role === "admin") return "admin";
+  if (role === "admin" || role === "driver") return role;
   if (role === "operator" || role === "editor") return "operator";
   return null;
 }

@@ -46,7 +46,7 @@ to verify through the original Access-protected Worker, then choose a password
 of 10–128 characters. The original site also offers **Set password** in its menu.
 
 Only the owner can manage users or routes under **Settings → Users or Settings → Delivery routes**.
-Choose Admin or Operator when creating a user. Send the displayed setup link
+Choose Driver, Operator or Admin when creating a user. Send the displayed setup link
 privately to the intended user. For an existing account use **Setup link** beside
 its email. Links are single-use, valid for 30 minutes, and replaced when a new
 link is created. Password changes end existing direct sessions. No invitation
@@ -81,6 +81,10 @@ The separate ChatGPT-hosted site uses the Sites access list. It needs the
 environment setting `AUTH_MODE` = `sites`, otherwise it refuses every sign-in.
 Never set that value on a Cloudflare Worker, where visitors could fake the
 Sites identity.
+
+Drivers see customers, their phone numbers and the round of today and yesterday.
+They can record and correct those deliveries and mark bottles as returned. The
+server never sends them payments, farmers or bills.
 
 Operators start on **Add milk**. They can work with deliveries, customers,
 farmers, invoices and payments, but not the Admin dashboard or Settings.

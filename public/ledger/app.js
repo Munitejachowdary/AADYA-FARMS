@@ -102,7 +102,11 @@
   let dashboardRequest = 0;
 
   function isAdmin() { return currentUserRole === 'admin'; }
-  function canView(view) { return isAdmin() || !['dashboard', 'settings'].includes(view); }
+  const ROLES = { admin: 'Admin', operator: 'Operator', driver: 'Driver' };
+  const knownRole = role => Object.hasOwn(ROLES, role) ? role : 'operator';
+  function canView(view) {
+    return isAdmin() || (currentUserRole === 'driver' ? ['ride', 'ledger'].includes(view) : !['dashboard', 'settings'].includes(view));
+  }
 
   function applyRoleUi() {
     if (!hasDOM) return;
@@ -116,7 +120,7 @@
     $$('[data-admin-only]').forEach(element => { element.hidden = !isAdmin(); });
     const pill = $('#userRolePill');
     if (pill) {
-      pill.textContent = isAdmin() ? 'Admin' : 'Operator';
+      pill.textContent = ROLES[currentUserRole];
       pill.title = currentUserEmail ? `${currentUserEmail} · ${pill.textContent}` : pill.textContent;
     }
     if (!canView(activeView)) activeView = 'ledger';
@@ -246,7 +250,7 @@
       const left = unsavedChanges();
       pendingSave = left.length > 0;
       keepUnsaved(left);
-      if (isAdmin() && result.role !== 'admin') { currentUserRole = 'operator'; applyRoleUi(); }
+      if (isAdmin() && result.role !== 'admin') { currentUserRole = knownRole(result.role); applyRoleUi(); }
       if (rejected.size) renderAll({ background: true });
       else if (isAdmin() && activeView === 'dashboard') renderDashboard();
       cloudStatus = pendingSave ? 'Saving online…' : 'Saved online · shared';
@@ -274,7 +278,13 @@
       const user = String(result.user || '');
       if (directLogin && currentUserEmail && currentUserEmail !== user) return lockLedger();
       const newUser = user !== currentUserEmail;
-      currentUserRole = result.role === 'admin' ? 'admin' : 'operator';
+      const role = knownRole(result.role);
+      if (!initial && role !== currentUserRole && [role, currentUserRole].includes('driver')) {
+        // Drivers receive less, so load everything this role may see again.
+        currentUserRole = role; cloudRevision = 0;
+        return pullOnlineState({ force: true });
+      }
+      currentUserRole = role;
       currentUserEmail = user;
       $('#ownerPanel').hidden = !result.owner;
       $('#newRoute').hidden = !result.owner;
@@ -458,7 +468,7 @@
 
   function setView(view) {
     if (!canView(view)) {
-      toast('Operators cannot open the Dashboard or Settings.');
+      toast(`${ROLES[currentUserRole]}s cannot open this page.`);
       view = 'ledger';
     }
     activeView = view;
@@ -790,7 +800,7 @@
       else {
         const role = document.createElement('select');
         role.setAttribute('aria-label', `Role for ${user.email}`);
-        role.append(new Option('Operator', 'operator'), new Option('Admin', 'admin'));
+        role.append(...Object.entries(ROLES).reverse().map(([value, label]) => new Option(label, value)));
         role.value = user.role;
         role.onchange = () => changeUser(user.email, role.value);
         const remove = document.createElement('button');
@@ -809,8 +819,9 @@
 
   async function changeUser(email, role) {
     const question = role === 'removed' ? `${email} will be signed out on every device and cannot open the ledger again. Records they entered are kept.`
-      : role === 'admin' ? `${email} will be able to change settings, delete customers and restore or erase the ledger.`
-        : `${email} will no longer see the Dashboard or Settings.`;
+      : { admin: `${email} will be able to change settings, delete customers and restore or erase the ledger.`,
+        operator: `${email} will see customers, farmers, invoices and payments, but not the Dashboard or Settings.`,
+        driver: `${email} will see only customers and today’s deliveries. No payments, invoices or farmers.` }[role];
     try {
       if (await showConfirm(role === 'removed' ? 'Remove this user?' : `Change to ${role}?`, question)) {
         const response = await fetch('/api/state', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'role', email, role }) });

@@ -2,6 +2,7 @@
 import core from "../../public/ledger/ledger-core.js";
 import sync from "../../public/ledger/ledger-sync.js";
 import { operatorChangeError } from "../auth/access.js";
+import { driverChangeError } from "./limits";
 import type { Change, Check, Ledger } from "./types";
 
 const SAFE_ID = /^[\w.:-]{1,120}$/;
@@ -90,8 +91,10 @@ export function parseChanges(value: unknown): Change[] | null {
 export function checkerFor(role: string, changes: Change[]): Check {
   const deletions = new Map<string, number>();
   for (const change of changes) if (change.after === null) deletions.set(change.collection, (deletions.get(change.collection) || 0) + 1);
-  return (change, current) => (role === "admin" ? null : operatorChangeError(change, deletions.get(change.collection) || 0))
-    || recordError(change, current);
+  const notAllowed: Check = (change, current) => role === "admin" ? null
+    : (role === "driver" ? driverChangeError(change, current) : null)
+      || operatorChangeError(change, deletions.get(change.collection) || 0);
+  return (change, current) => notAllowed(change, current) || recordError(change, current);
 }
 
 // A whole ledger from a backup file. Older backups may hold odd amounts, so check
