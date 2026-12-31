@@ -1,5 +1,5 @@
-const CACHE = 'aadya-ledger-v19';
-const ASSETS = ['./', 'index.html', 'styles.css?v=19', 'bills.css?v=5', 'app.js?v=19', 'ledger-core.js?v=19', 'ledger-sync.js?v=19', 'manifest.webmanifest', 'favicon.svg', 'assets/aadya-logo.png', 'assets/pdf-lib.min.js', 'assets/fontkit.umd.min.js', 'assets/pdf-fonts.js'];
+const CACHE = 'aadya-ledger-v20';
+const ASSETS = ['./', 'index.html', 'styles.css?v=20', 'bills.css?v=5', 'app.js?v=20', 'ledger-core.js?v=20', 'ledger-sync.js?v=20', 'manifest.webmanifest', 'favicon.svg', 'assets/aadya-logo.png', 'assets/pdf-lib.min.js', 'assets/fontkit.umd.min.js', 'assets/pdf-fonts.js'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS.map(url => new Request(url, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('aadya-ledger-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', event => {
