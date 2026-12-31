@@ -1,6 +1,6 @@
 // What operators and drivers may see and change. Admins have no limits here.
 import { addDays, istDate } from "../agent/lib";
-import type { Change, Ledger, Reading, Row } from "./types";
+import type { Change, Ledger, Reading, Rejection, Row } from "./types";
 
 const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 const dateOf = (value: unknown) => String((value as Row | null)?.date ?? "");
@@ -40,6 +40,10 @@ export function forDriver(reading: Reading): Reading {
   }
   return result;
 }
+
+// A refusal carries the current record. A driver only gets it when they may see it anyway.
+export const refusalForDriver = (row: Rejection): Rejection =>
+  row.collection === "entries" && driverRow("entries", row.current) ? row : { ...row, current: null };
 
 export function driverChangeError({ collection, after }: Change, current: unknown): string | null {
   if (collection !== "entries") return "Drivers can only record deliveries.";

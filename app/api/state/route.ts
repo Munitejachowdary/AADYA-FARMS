@@ -2,7 +2,7 @@ import { changeDirectory, currentUser } from "../../../server/auth/directory";
 import { feedbackPrompts, relayReady } from "../../../server/agent/notify";
 import { istDate } from "../../../server/agent/lib";
 import { checkerFor, parseChanges, parseLedger } from "../../../server/ledger/rules";
-import { forDriver } from "../../../server/ledger/limits";
+import { forDriver, refusalForDriver } from "../../../server/ledger/limits";
 import { ledgerStore } from "../../../server/ledger/store";
 import { LedgerBusy, LedgerFull } from "../../../server/ledger/types";
 import { readJson, readText } from "../../../server/request";
@@ -78,8 +78,7 @@ export async function POST(request: Request) {
     if (saved === "empty") return json({ error: "An admin must initialize the online ledger before an operator can save records." }, 403);
     try { await askForFeedback(store, saved); } catch { console.warn("Feedback notification unavailable"); }
     const { revision, previousRevision } = saved;
-    // A refusal carries the current record. A driver may only receive deliveries.
-    const rejected = user.role === "driver" ? saved.rejected.map(row => row.collection === "entries" ? row : { ...row, current: null }) : saved.rejected;
+    const rejected = user.role === "driver" ? saved.rejected.map(refusalForDriver) : saved.rejected;
     return json({ ok: true, revision, previousRevision, rejected, role: user.role });
   } catch (error) {
     if (error instanceof LedgerFull) return json({ error: "The ledger is full. The owner must move it to the new storage in Settings." }, 413);

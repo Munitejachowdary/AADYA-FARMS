@@ -81,7 +81,9 @@ test('a driver receives and changes only the delivery round', async () => {
     assert.equal(await refusal(add('entries', milk('d1', 'sita', today))), undefined);
     assert.equal(await refusal({ collection: 'entries', id: 'bottle', before: withPast().entries[1], after: { ...withPast().entries[1], bottleReturned: true, bottleReturnedAt: today } }), undefined);
     assert.match((await refusal(add('entries', milk('d2', 'sita', old)))).reason, /today and yesterday/);
-    assert.match((await refusal({ collection: 'entries', id: 'past', before: withPast().entries[0], after: null })).reason, /today and yesterday/);
+    const past = await refusal({ collection: 'entries', id: 'past', before: null, after: null });
+    assert.match(past.reason, /today and yesterday/);
+    assert.equal(past.current, null, 'a refusal does not show an old delivery');
     const guess = await refusal({ collection: 'payments', id: 'paid', before: null, after: payment('paid', 1) });
     assert.match(guess.reason, /only record deliveries/);
     assert.equal(guess.current, null, 'a refusal does not show the payment');
