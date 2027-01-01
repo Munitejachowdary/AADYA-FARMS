@@ -194,6 +194,7 @@ test('all four staff endpoints, no-store errors, restricted reads, notifications
   env.AGENT_RELAY_TOKEN = 'test';
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
     messages.push(JSON.parse(options.body));
+    assert.match(options.redirect, /^(follow|manual)$/, 'Cloudflare refuses every other value');
     return Response.json({});
   });
   t.after(() => { delete env.AGENT_RELAY_URL; delete env.AGENT_RELAY_TOKEN; });

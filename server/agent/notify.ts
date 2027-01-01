@@ -5,7 +5,8 @@ export async function notify(payload: object) {
   if (!env.AGENT_RELAY_URL?.startsWith("https://") || !env.AGENT_RELAY_TOKEN) return false;
   try {
     const result = await fetch(env.AGENT_RELAY_URL, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(4000),
+      // Cloudflare refuses redirect: "error". With "manual" a redirect counts as a failure below.
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(4000),
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.AGENT_RELAY_TOKEN },
       body: JSON.stringify(payload),
     });
