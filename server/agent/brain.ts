@@ -11,7 +11,7 @@ type Order = { routeId: string; defaultQty: number; defaultUnit: string };
 type Field = "name" | "phone" | "address" | "routeId" | "quantity" | "unit" | "friendName" | "friendPhone" | "area" | "rating" | "date";
 type Memory = { intent: Intent; local: boolean; fields: Input; waiting?: Field; lead?: boolean };
 type ResponseBody = { reply: string; error?: string; duplicate?: boolean; id?: string; due?: number; alertOwner?: boolean; customer?: Customer };
-export type Log = { id: string; type: Channel; phone: string; intent: Intent; inputText: string; result: string; status: "SUCCESS" | "FAILED"; createdAt: number; eventId?: string; memory?: Memory; code: number };
+export type Log = { id: string; type: Channel; phone: string; intent: Intent; inputText: string; result: string; status: "SUCCESS" | "FAILED" | "NOT_SENT"; createdAt: number; eventId?: string; memory?: Memory; code: number };
 export type Ledger = {
   settings?: { route1Name?: string; route2Name?: string };
   customers: Customer[]; entries: unknown[]; payments: unknown[]; supplyPauses: Pause[];

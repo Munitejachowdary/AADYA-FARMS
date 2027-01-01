@@ -7,10 +7,10 @@ import { MESSAGES_PER_HOUR, buildReply } from "./brain";
 import type { Channel, Input, Ledger, Log } from "./brain";
 import { authorizeWebhook, equalSecret, object, webhookEvents } from "./webhooks";
 import { detectIntent, parseDateFromText, phoneNumber } from "./lib";
-import { notify } from "./notify";
+import { notify, sendReply } from "./notify";
 import { readText } from "../request";
 import { ledgerStore } from "../ledger/store";
-import type { Ledger as StoredLedger } from "../ledger/types";
+import type { LedgerStore, Ledger as StoredLedger } from "../ledger/types";
 
 type Outcome = { code: number; result: object & { alertOwner?: boolean }; log?: Log; feedback?: unknown };
 
@@ -67,8 +67,22 @@ async function apply(channel: Channel, input: Input, actor: string, extraRoutes:
   if (log && result.alertOwner) await notify({ type: "COMPLAINT", id, phone, feedback });
   // The number shown on a call can be faked. Tell the real customer on WhatsApp too.
   const paused = channel === "call" && code === 200 && log?.intent === "PAUSE" && "id" in result;
-  if (log && phone && (channel === "whatsapp" || paused)) await notify({ type: "WHATSAPP_REPLY", id, eventId, phone, text: log.result });
+  if (log && phone && (channel === "whatsapp" || paused) && await sendReply({ id, eventId, phone, text: log.result }) === false) {
+    await markNotSent(store, { phone, eventId }, id, actor);
+  }
   return { result, code };
+}
+
+// Shows the reply as not sent on the dashboard, so staff can call the customer.
+async function markNotSent(store: LedgerStore, caller: { phone: string; eventId?: string }, id: string, actor: string) {
+  try {
+    await store.agent(caller, actor, async stored => {
+      const logs = (stored as unknown as Ledger).agentLogs || [];
+      if (!logs.some(log => log.id === id)) return { value: null };
+      const agentLogs = logs.map(log => log.id === id ? { ...log, status: "NOT_SENT" } : log);
+      return { data: { ...stored, agentLogs } as unknown as StoredLedger, value: null };
+    });
+  } catch { console.warn("Could not mark a reply as not sent"); }
 }
 
 export async function handleAgent(channel: Channel, request: Request) {

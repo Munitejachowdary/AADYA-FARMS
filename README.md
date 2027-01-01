@@ -35,7 +35,7 @@ Each device sends only the records it added, edited or deleted. The server appli
 | `public/login.*` | Sign-in page |
 | `db/`, `drizzle/` | Database tables and the numbered migrations that create them |
 | `tests/` | Automated tests. Run them with `pnpm test` |
-| `docs/` | [Deployment](docs/deployment.md) and the [customer agent](docs/agent.md) |
+| `docs/` | [Deployment](docs/deployment.md), the [customer agent](docs/agent.md) and [connecting WhatsApp](docs/whatsapp.md) |
 | `scripts/`, `build/`, `.openai/` | Tools for building and hosting. Rarely need changing |
 
 ## Access

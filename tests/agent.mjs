@@ -279,6 +279,58 @@ test('a phone call never reveals a balance and cannot pause for long', async t =
   assert.deepEqual([sent.length, sent[0].type, sent[0].phone], [1, 'WHATSAPP_REPLY', phone], 'the real customer is told');
 });
 
+test('replies go to the customer through Meta, and a failed one is shown', async t => {
+  Object.assign(env, { META_ACCESS_TOKEN: 'secret-token', META_PHONE_NUMBER_ID: '555' });
+  t.after(() => { delete env.META_ACCESS_TOKEN; delete env.META_PHONE_NUMBER_ID; });
+  const sent = [], errors = [];
+  let answers = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    sent.push({ url, ...options, body: JSON.parse(options.body) });
+    const next = answers.shift() ?? 200;
+    if (next === 'timeout') throw new DOMException('late', 'TimeoutError');
+    return Response.json(next === 200 ? { messages: [{ id: 'wamid.reply' }] } : { error: { code: 190, message: 'bad' } }, { status: next });
+  });
+  t.mock.method(console, 'error', (...parts) => errors.push(parts.join(' ')));
+  const receive = (message, id = '555') => {
+    const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ value: {
+      metadata: { phone_number_id: id }, messages: [{ id: 'wamid.' + ++counter, from: '91' + phone, type: 'text', ...message }] } }] }] });
+    return post('whatsapp', body, { 'x-hub-signature-256': 'sha256=' + createHmac('sha256', env.META_APP_SECRET).update(body).digest('hex') });
+  };
+  const text = body => ({ text: { body } });
+  const lastLog = () => read().agentLogs.at(-1);
+
+  seed();
+  const answer = await receive(text('pause tomorrow'));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, 'https://graph.facebook.com/v27.0/555/messages');
+  assert.equal(sent[0].headers.Authorization, 'Bearer secret-token');
+  assert.deepEqual(sent[0].body, { messaging_product: 'whatsapp', recipient_type: 'individual', to: '91' + phone, type: 'text',
+    text: { preview_url: false, body: answer.reply } });
+  assert.equal(lastLog().status, 'SUCCESS');
+
+  // The same message delivered again by Meta is not answered twice.
+  await receive({ id: 'wamid.same', ...text('balance due') });
+  await receive({ id: 'wamid.same', ...text('balance due') });
+  assert.equal(sent.length, 2);
+
+  // Other numbers and messages that need no answer.
+  assert.equal((await receive(text('pause tomorrow'), '777')).ignored, true);
+  assert.equal((await receive({ type: 'reaction', reaction: { emoji: 'x' } })).ignored, true);
+  assert.equal(sent.length, 2);
+
+  // Meta's own trouble gets one more try, other failures do not.
+  for (const [plan, tries, status] of [[[500, 200], 2, 'SUCCESS'], [[500, 500], 2, 'NOT_SENT'], [[401], 1, 'NOT_SENT'], [['timeout'], 1, 'NOT_SENT']]) {
+    answers = [...plan];
+    const before = sent.length;
+    assert.equal((await receive(text('balance due'))).code, 200);
+    assert.equal(sent.length - before, tries, String(plan));
+    assert.equal(lastLog().status, status, String(plan));
+  }
+  assert.equal(read().supplyPauses.length, 1, 'a failed reply does not undo or repeat the pause');
+  assert.match(errors.join(), /401 190/);
+  assert.doesNotMatch(errors.join(), new RegExp(phone + '|secret-token|₹'));
+});
+
 test('odd or endless messages stay quick and small', () => {
   const started = performance.now();
   chat(fixture(), 'new order,' + ' '.repeat(985) + 'x');

@@ -9,6 +9,7 @@ server/agent/
   handler.ts                Authentication, saving and optional AI
   webhooks.ts               WhatsApp and Exotel payload adapters
   notify.ts                 Optional outgoing messages and complaint alerts
+  whatsapp.ts               Sends replies through Meta
 server/ledger/              Storage used by the agent and the app
 server/dashboard/
   panel.js                  Admin-only cards and recent actions
@@ -109,7 +110,7 @@ curl -sS "$BASE/api/agent/call" -H 'Authorization: Bearer local-call' \
   --data-urlencode 'turnId=1' --data-urlencode 'Transcript=pause tomorrow'
 ```
 
-Anyone can fake the number shown on a call. A call therefore never says a balance, can pause for at most 31 days, and each pause is also confirmed to the registered number on WhatsApp when the relay is connected. WhatsApp messages carry a verified sender, so balances are answered there.
+Anyone can fake the number shown on a call. A call therefore never says a balance, can pause for at most 31 days, and each pause is also confirmed to the registered number on WhatsApp when the relay or Meta is connected. Meta delivers that confirmation only if the customer wrote within the last 24 hours. WhatsApp messages carry a verified sender, so balances are answered there.
 
 Balance checks use the caller's monthly `core.periodSummary`, including payments allocated to that bill month. To select a different month say `balance due 2026-12`. Use a trusted caller identity and require provider-side verification before disclosing balances.
 
@@ -138,9 +139,11 @@ Each inbound text turn needs a verified sender phone, message text and a unique 
 
 ### Meta WhatsApp Cloud API
 
+This is the simplest choice, because the app answers through Meta by itself. Follow [whatsapp.md](whatsapp.md). The notes below are background.
+
 1. Add `META_VERIFY_TOKEN` and `META_APP_SECRET` to the Worker. Use the same verification token in Meta's dashboard. The app secret belongs to your Meta app.
 2. Set the callback URL to `/api/agent/whatsapp` on the password Worker. Subscribe to WhatsApp message events. GET handles the challenge. POST verifies the [Meta SHA-256 signature](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/) on the unmodified body. No bearer header is needed for signed Meta events.
-3. Text messages use the Meta sender, message body and message ID. Delivery status events are ignored. Keep batches at or below 20 messages. Configure the outgoing relay to send the returned text via your provider. Meta does not deliver a response simply because the callback returned JSON.
+3. Text messages use the Meta sender, message body and message ID. Delivery status events are ignored. Keep batches at or below 20 messages. With `META_ACCESS_TOKEN` and `META_PHONE_NUMBER_ID` set, `server/agent/whatsapp.ts` sends the answer and the relay is not used for replies. Meta does not deliver a response simply because the callback returned JSON.
 
 ### Exotel
 

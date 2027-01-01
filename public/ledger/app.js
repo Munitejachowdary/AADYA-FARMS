@@ -1101,9 +1101,9 @@
             routeId: lead.order.routeId, quantity: lead.order.defaultQty, unit: lead.order.defaultUnit }]] : []),
           ['Close', 'referral', { phone: lead.friendPhone, close: true }]]]);
     list('#agentLogList', agentLogs, 'No agent activity yet.', log => [
-      `${log.status} · ${log.intent} · ${log.phone || 'Unknown caller'}`,
+      `${log.status === 'NOT_SENT' ? 'REPLY NOT SENT' : log.status} · ${log.intent} · ${log.phone || 'Unknown caller'}`,
       `${new Date(log.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST · ${log.type} · ${log.inputText} → ${log.result}`,
-      log.status === 'FAILED']);
+      log.status !== 'SUCCESS', log.status === 'NOT_SENT' ? log.phone : '']);
   }
 
   function paintDashboard({ month, due, milk, activeCustomers, payments, pendingBottles, pendingCustomers, sampleVisible, latest }) {

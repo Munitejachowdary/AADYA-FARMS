@@ -25,14 +25,17 @@ export function object(value: unknown): Input {
   return typeof value === "object" && value && !Array.isArray(value) ? value as Input : {};
 }
 const list = (v: unknown) => Array.isArray(v) ? v.map(object) : [];
+// A thumbs-up or a notice from WhatsApp needs no answer.
+const SILENT = ["reaction", "system", "unsupported"];
 export function webhookEvents(channel: Channel, body: Input): Input[] {
   if (channel === "call") return [{ phone: body.From ?? body.phone, text: body.Transcript ?? body.SpeechResult ?? body.text,
     eventId: body.eventId ?? (body.CallSid && body.turnId ? body.CallSid + ":" + body.turnId : undefined) }];
   if (body.object === "whatsapp_business_account") {
-    return list(body.entry).flatMap(entry => list(entry.changes).flatMap(change =>
-      list(object(change.value).messages).map(message => ({
-        phone: message.from, text: object(message.text).body, eventId: message.id,
-      }))));
+    // One Meta app can have several numbers. Answer only the farm's own number.
+    const ours = (value: Input) => !env.META_PHONE_NUMBER_ID || object(value.metadata).phone_number_id === env.META_PHONE_NUMBER_ID;
+    return list(body.entry).flatMap(entry => list(entry.changes)).map(change => object(change.value)).filter(ours)
+      .flatMap(value => list(value.messages)).filter(message => !SILENT.includes(String(message.type)))
+      .map(message => ({ phone: message.from, text: object(message.text).body, eventId: message.id }));
   }
   if (body.owner === true || body.eventType && body.eventType !== "message") return [];
   const data = object(body.data);

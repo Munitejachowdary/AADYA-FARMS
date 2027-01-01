@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { sendWhatsApp, whatsAppReady } from "./whatsapp";
 
 // The URL belongs to the farm's trusted delivery adapter, never to a caller.
 export async function notify(payload: object) {
@@ -12,6 +13,13 @@ export async function notify(payload: object) {
     });
     return result.ok;
   } catch { return false; }
+}
+
+// Answers a customer on WhatsApp: directly through Meta, or else through the relay.
+// Returns null when neither is set up, and false when the reply could not be sent.
+export async function sendReply(reply: { id: string; eventId?: string; phone: string; text: string }) {
+  if (whatsAppReady()) return sendWhatsApp(reply.phone, reply.text);
+  return env.AGENT_RELAY_URL?.startsWith("https://") && env.AGENT_RELAY_TOKEN ? notify({ type: "WHATSAPP_REPLY", ...reply }) : null;
 }
 
 export const relayReady = () => !!env.AGENT_RELAY_URL;

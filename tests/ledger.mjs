@@ -245,6 +245,21 @@ test('the customer agent works on the tables', async () => {
   assert.match((await say('hello', 'e', '919999999999')).reply, /./);
 });
 
+test('the dashboard shows a WhatsApp reply that could not be sent, in both kinds of storage', async t => {
+  Object.assign(env, { AGENT_WHATSAPP_TOKEN: 'wa', META_ACCESS_TOKEN: 'x', META_PHONE_NUMBER_ID: '1' });
+  t.after(() => { delete env.META_ACCESS_TOKEN; delete env.META_PHONE_NUMBER_ID; });
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async (_url, { body }) => new Response('{}', { status: body.includes('919876543211') ? 200 : 401 }));
+  for (const storage of ['row', 'tables']) {
+    await reset(storage);
+    await Promise.all(['919876543210', '919876543211'].map(phone => handleAgent('whatsapp', new Request('https://farm.example/', {
+      method: 'POST', headers: { authorization: 'Bearer wa' }, body: JSON.stringify({ phone, text: 'pause tomorrow', eventId: 'n' + phone }) }))));
+    const { agentLogs } = await call('GET', `/api/dashboard?month=${istDate().slice(0, 7)}`);
+    assert.deepEqual(agentLogs.map(log => [log.phone, log.status]).sort(), [['9876543210', 'NOT_SENT'], ['9876543211', 'SUCCESS']], storage);
+    assert.equal((await read()).supplyPauses.length, 2, storage);
+  }
+});
+
 test('dashboard figures are the same before and after the move', async () => {
   const ledger = fixture();
   ledger.entries.push(milk('nov', 'sita', '2026-11-30', { bottleReturned: false }), milk('dec', 'sita', '2026-12-31', { quantity: 500, unit: 'ml', amount: 40, bottleReturned: false }));

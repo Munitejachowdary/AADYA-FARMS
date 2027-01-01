@@ -4,6 +4,8 @@ declare namespace Cloudflare {
     AGENT_CALL_TOKEN?: string;
     META_APP_SECRET?: string;
     META_VERIFY_TOKEN?: string;
+    META_ACCESS_TOKEN?: string;
+    META_PHONE_NUMBER_ID?: string;
     AGENT_RELAY_URL?: string;
     AGENT_RELAY_TOKEN?: string;
     AI?: Ai;
