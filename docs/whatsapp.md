@@ -29,7 +29,7 @@ It checks the details with Meta, shows the phone number customers will message, 
 
 ## 3. Send messages to the app
 
-In Meta, open **WhatsApp → Configuration → Webhook**:
+In your Meta app, open **Use cases → Customise → Step 2. Production setup** and find the webhook part. Older apps have it under **WhatsApp → Configuration**.
 
 - Callback URL: the address of your login site, followed by `/api/agent/whatsapp`
 - Verify token: the one the command showed you
@@ -64,7 +64,7 @@ The dashboard shows **REPLY NOT SENT** with a Call button when Meta refuses a re
 | 131047 | More than 24 hours since the customer wrote | Call the customer |
 | 130429, 131056 | Too many messages at once | Wait a little |
 
-Nothing arrives at all: check step 3, and that your WhatsApp account is subscribed to your app.
+Nothing arrives at all: check step 3. Then run `node scripts/connect-whatsapp.mjs --link`. It shows which Meta app your details belong to and links the number to it. The webhook must be set in that same app.
 
 ## What it does not do
 
