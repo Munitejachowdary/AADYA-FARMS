@@ -29,7 +29,6 @@ const secret = await ask('2. App secret (hidden, paste and press Enter): ', true
 if (!/^[a-f0-9]{32}$/i.test(secret)) stop('The App secret has 32 letters and numbers. Copy it from App settings > Basic.');
 const token = await ask('3. Access token (hidden, paste and press Enter): ', true);
 if (!/^[A-Za-z0-9_-]{50,}$/.test(token)) stop('That does not look like a complete access token. Copy it again.');
-reader.close();
 
 // The proof makes Meta check that the token and the App secret belong together.
 const proof = createHmac('sha256', secret).update(token).digest('hex');
@@ -55,12 +54,25 @@ async function link() {
   console.log(`These details belong to the Meta app: ${app.name} (${app.id}). The webhook must be set in this app.`);
   const details = await meta('debug_token?input_token=' + encodeURIComponent(token));
   const accounts = [...new Set((details.data?.granular_scopes || []).filter(row => row.scope.startsWith('whatsapp_business_')).flatMap(row => row.target_ids || []))];
-  let owner;
-  for (const account of accounts) {
+  const owns = async account => {
     const numbers = await meta(account + '/phone_numbers?fields=id&limit=100');
-    if (numbers.data?.some(row => row.id === id)) owner = account;
+    return { yes: !!numbers.data?.some(row => row.id === id), error: numbers.error };
+  };
+  let owner;
+  for (const account of accounts) if ((await owns(account)).yes) owner = account;
+  if (!owner) {
+    // Many tokens do not say which accounts they cover.
+    console.log('Meta did not say which WhatsApp account owns this number.');
+    const account = await ask('4. WhatsApp Business Account ID (Business settings > Accounts > WhatsApp accounts): ', false);
+    if (!/^\d{8,20}$/.test(account)) return console.log('NOT LINKED: that ID has only digits.');
+    const { yes, error } = await owns(account);
+    if (error) {
+      const allowed = details.data?.scopes?.join(', ') || 'unknown';
+      return console.log(`NOT LINKED: the token cannot open this account ${why(error)}\nThe token allows: ${allowed}`);
+    }
+    if (!yes) return console.log('NOT LINKED: this account does not have this phone number. Try the ID of another account.');
+    owner = account;
   }
-  if (!owner) return console.log('NOT LINKED: could not find the WhatsApp account that owns this number.' + (details.error ? ' ' + why(details.error) : ''));
   const linked = async () => {
     const list = await meta(owner + '/subscribed_apps');
     return !!list.data?.some(row => String(row.whatsapp_business_api_data?.id) === String(app.id));
@@ -72,6 +84,7 @@ async function link() {
   console.log(await linked() ? 'LINKED: the number now sends its messages to this app.' : 'Meta accepted the link, but does not show it yet. Try again in a minute.');
 }
 await link();
+reader.close();
 if (values.check || values.link) process.exit(0);
 
 const verify = randomBytes(24).toString('hex');
