@@ -6,7 +6,7 @@ Customers message the farm's WhatsApp number. The assistant answers in the same 
 
 - **Use a number that is not on WhatsApp.** A number used this way normally stops working in the WhatsApp phone app. If you must use a number that is already on WhatsApp, back up its chats first, because Meta asks you to delete that account from the app. A spare SIM avoids this.
 - **Cost.** In January 2027 Meta's [pricing page](https://developers.facebook.com/docs/whatsapp/pricing) gave each number 1,000 free replies a month and charged for more. Without a payment method, replies stop after the free ones and nothing is charged. Check the page again before you start.
-- **Never put a token, secret or PIN in the code, in chat or in a screenshot.** Enter them only in the commands below.
+- **Never put a token, secret or PIN in the code, in chat or in a screenshot.** Paste them only when a command below asks. If one leaks, cancel it in Meta and make a new one.
 - Release the current version first. See [deployment.md](deployment.md).
 
 ## 1. Set up Meta
@@ -19,23 +19,20 @@ Customers message the farm's WhatsApp number. The assistant answers in the same 
 
 ## 2. Save the details on the login site
 
-Each command asks for its value, so the value does not stay in your command history.
+Run this one command in the project folder and answer its three questions. The App secret and token stay hidden while you paste them.
 
 ```bash
-pnpm exec wrangler secret put META_PHONE_NUMBER_ID --config wrangler.login.jsonc
-pnpm exec wrangler secret put META_ACCESS_TOKEN --config wrangler.login.jsonc
-pnpm exec wrangler secret put META_APP_SECRET --config wrangler.login.jsonc
-pnpm exec wrangler secret put META_VERIFY_TOKEN --config wrangler.login.jsonc
+node scripts/connect-whatsapp.mjs
 ```
 
-`META_VERIFY_TOKEN` is a long random password you make up. You enter the same one in Meta in the next step.
+It checks the details with Meta, shows the phone number customers will message, and saves everything. If that number starts with +1 555, it is Meta's test number. It then shows a **Verify token** for the next step.
 
 ## 3. Send messages to the app
 
 In Meta, open **WhatsApp → Configuration → Webhook**:
 
 - Callback URL: the address of your login site, followed by `/api/agent/whatsapp`
-- Verify token: your `META_VERIFY_TOKEN`
+- Verify token: the one the command showed you
 - Subscribe to **messages**
 
 Publish the app in Meta. An unpublished app receives only test events.
@@ -61,7 +58,7 @@ The dashboard shows **REPLY NOT SENT** with a Call button when Meta refuses a re
 
 | Code | Meaning | What to do |
 | --- | --- | --- |
-| 190 or 0 | The token expired | Make a new one and save it again (step 1.5 and step 2) |
+| 190 or 0 | The token expired | Make a new one (step 1.5), then repeat steps 2 and 3 |
 | 131042 | Payment problem, or the free replies are used up | Check billing in Meta |
 | 131045 | The number is not registered | Do step 4 |
 | 131047 | More than 24 hours since the customer wrote | Call the customer |
