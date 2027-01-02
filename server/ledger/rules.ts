@@ -49,6 +49,11 @@ function settingError(id: string, value: unknown): string | null {
     if (typeof value !== "string" || !/^(?:$|assets\/[\w.-]+$|data:image\/(?:png|jpeg|webp);base64,)/.test(value)) return "Choose a PNG or JPEG image.";
     return value.length <= 1_400_000 ? null : "This image is too large. Choose a smaller one.";
   }
+  if (id === "billGreeting") {
+    return isObject(value) && Array.isArray(value.festivals) && value.festivals.length <= 30 && typeof value.wish === "string" && typeof value.invite === "string" &&
+      value.festivals.every(row => isObject(row) && [row.name, row.from, row.until].every(item => typeof item === "string" && item.length <= 40)) &&
+      value.wish.length + value.invite.length <= 400 ? null : "Check the festival wishes.";
+  }
   if (id === "defaultMilkRate") return finite(Number(value)) && Number(value) >= 0 ? null : "Enter a valid milk rate.";
   return JSON.stringify(value).length <= (id === "stopOrders" ? 400_000 : 4000) ? null : "This setting is too long.";
 }

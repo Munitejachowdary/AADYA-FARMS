@@ -29,6 +29,11 @@ test('the server refuses records that would break the app or change money', asyn
     [{ collection: 'settings', id: 'defaultMilkRate', before: 80, after: 1 }, /Only an admin/],
     [{ collection: 'customers', id: 'ravi', before: fixture().customers[0], after: null }, /cannot delete customer/],
   ]) assert.match(await reasonFor(change), reason);
+  const wishes = (after, as = OWNER) => reasonFor({ collection: 'settings', id: 'billGreeting', before: null, after }, as);
+  const festival = { festivals: [{ name: 'Sankranti', from: '2027-01-05', until: '2027-01-15' }], wish: 'Hi', invite: '' };
+  for (const bad of ['x', { festivals: 'x', wish: '', invite: '' }, { ...festival, festivals: [{ name: 5 }] }, { ...festival, wish: 'x'.repeat(401) }]) assert.match(await wishes(bad), /festival wishes/);
+  assert.match(await wishes(festival, OPERATOR), /Only an admin/);
+  assert.equal(await wishes(festival), undefined);
   assert.match(await reasonFor({ collection: 'settings', id: 'logo', before: null, after: 'javascript:alert(1)' }, OWNER), /PNG or JPEG/);
   assert.equal(await reasonFor(add('entries', milk('ml', 'sita', '2026-12-02', { quantity: 750, unit: 'ml', amount: 60 }))), undefined);
   for (const changes of [null, [{ collection: 'agentLogs', id: 'x' }], [{ collection: '__proto__', id: 'x' }],

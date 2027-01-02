@@ -23,6 +23,28 @@
 .bill-customer-choice small{display:block;font-size:.82rem;line-height:1.5;color:var(--muted);margin-top:3px}
 .bill-customer-choice b{font-size:.9rem;white-space:nowrap;color:var(--wine)}
 #batchBillStatus{margin:14px 0}
+.greeting-panel summary{cursor:pointer;display:flex;align-items:center;min-height:32px}
+.greeting-panel summary small{display:block;color:var(--muted);margin-top:4px;font-size:.85rem}
+.greeting-panel form{margin-top:18px}
+.greeting-panel .send-queue:not(:empty){margin-top:16px}
+.greeting-sample,.invoice-greeting{background:#fff7e8;border:1px solid #f2b166;border-radius:10px;padding:12px 16px;text-align:center;color:#18313d;overflow-wrap:anywhere}
+.greeting-sample strong,.invoice-greeting strong{display:block;color:var(--wine);font-size:1.05rem}
+.greeting-sample span,.invoice-greeting span{display:block;margin-top:4px;font-size:.88rem}
+.invoice-greeting{margin-top:18px;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.compact-greeting{text-align:center;line-height:1.2;margin-top:1mm;overflow-wrap:anywhere;font-size:6.5pt;color:#18313d}
+.compact-greeting strong{display:block;font-size:7.5pt;color:#7f1020}
+/* Make room for the wishes, so the slip keeps its size. */
+.compact-bill:has(.compact-greeting){padding:1.8mm 2.3mm 1.2mm}
+.compact-bill:has(.compact-greeting) :is(.compact-period,.compact-facts){margin-bottom:.7mm}
+.compact-bill:has(.compact-greeting) .compact-period{margin-top:.5mm}
+.compact-bill:has(.compact-greeting) .compact-facts{row-gap:.4mm}
+.compact-bill:has(.compact-greeting) .compact-payment{min-height:0;padding-top:.9mm}
+.compact-bill:has(.compact-greeting) .compact-totals>div{margin-bottom:.6mm}
+.compact-bill:has(.compact-greeting) .compact-totals .compact-due{padding:1mm}
+.compact-bill:has(.compact-greeting) .compact-qr{width:18mm}
+.compact-bill:has(.compact-greeting) .compact-qr img{width:18mm;height:18mm;padding:.5mm}
+.compact-bill:has(.compact-greeting) .compact-qr span{display:none}
+.compact-bill .compact-greeting{margin-top:.6mm}
 .batch-preview{overflow-x:auto;padding:16px 0}
 .bill-sheet{width:194mm;height:278mm;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:3mm;margin:0 auto 18px;background:#fff;padding:0;box-sizing:border-box;color:#18313d;box-shadow:0 5px 20px #15333d12}
 .compact-bill{border:1px dashed #b0c7c3;padding:2.3mm;min-height:0;box-sizing:border-box;background:#fff;display:flex;flex-direction:column;font-family:Arial,Helvetica,sans-serif}

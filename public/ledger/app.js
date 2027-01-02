@@ -1310,7 +1310,7 @@
     const rows = aggregateInvoiceRows(totals.entries);
     const numberValue = invoiceNumber(customerId, month);
     const range = monthRange(month);
-    return { customer, month, rows, ...totals, invoiceNumber: numberValue, range };
+    return { customer, month, rows, ...totals, invoiceNumber: numberValue, range, greeting: Core.billGreeting(state.settings, todayISO()) };
   }
 
   function fillMessage(model) {
@@ -1318,11 +1318,63 @@
     return template.replaceAll('{name}', model.customer.name).replaceAll('{month}', monthLabel(model.month)).replaceAll('{amount}', money(model.due)).replaceAll('{invoice}', model.invoiceNumber).replaceAll('{business}', state.settings.businessName);
   }
 
+  // The wishes and the invitation, each on its own line. Either can be empty.
+  const greetingHtml = greeting => (greeting.wish ? `<strong>${escapeHtml(greeting.wish)}</strong>` : '') + (greeting.invite ? `<span>${escapeHtml(greeting.invite)}</span>` : '');
+
+  // The PDF font has no Telugu. Use the original English words instead of empty boxes.
+  function pdfGreeting(greeting, font) {
+    if (!greeting) return null;
+    const known = new Set(font.getCharacterSet());
+    const shows = text => [...text].every(char => known.has(char.codePointAt(0)));
+    if (shows(greeting.wish + greeting.invite)) return greeting;
+    const festival = shows(greeting.festival) ? greeting.festival : 'festival';
+    const day = todayISO();
+    const plain = Core.billGreeting({ ...state.settings, billGreeting: { festivals: [{ name: festival, from: day, until: day }] } }, day);
+    return { ...plain, wish: greeting.wish && plain.wish, invite: greeting.invite && plain.invite };
+  }
+
+  function renderGreeting() {
+    const { festivals, ...words } = Core.greetingSettings(state.settings);
+    const form = $('#greetingForm'), today = todayISO();
+    const now = Core.billGreeting(state.settings, today), next = festivals.find(row => row.from > today);
+    $('#greetingStatus').textContent = now ? `On bills now: ${now.festival}` : next ? `Starts ${dateLabel(next.from)}: ${next.name}` : 'None added. Bills show no wishes.';
+    $('#festivalList').innerHTML = festivals.map((row, index) => `<div class="queue-row"><div><strong>${escapeHtml(row.name)}</strong><small>${dateLabel(row.from)} to ${dateLabel(row.until)}${row.until < today ? ' · Finished' : row.from <= today ? ' · On now' : ''}</small></div><button class="text-btn danger" type="button" data-remove-festival="${index}" aria-label="Remove ${escapeHtml(row.name)}">Remove</button></div>`).join('');
+    if (!form.dataset.changed) Object.entries(words).forEach(([key, value]) => { form.elements[key].value = value; });
+    // An example with the words as typed, before they are saved.
+    const name = now?.festival || next?.name || $('#festivalForm').elements.name.value.trim() || 'Sankranti';
+    const sample = Core.billGreeting({ ...state.settings, billGreeting: { ...Object.fromEntries(new FormData(form).entries()), festivals: [{ name, from: today, until: today }] } }, today);
+    $('#greetingSample').innerHTML = `<small>Example</small>${sample ? greetingHtml(sample) : '<span>Both boxes are empty, so bills show no wishes.</span>'}`;
+  }
+
+  function addFestival(event) {
+    event.preventDefault();
+    if (!requireAdmin()) return;
+    const form = event.currentTarget;
+    try { Core.addFestival(state.settings, Object.fromEntries(new FormData(form).entries())); } catch (error) { return toast(error.message); }
+    form.reset(); saveState(); renderAll(); toast('Festival added to the bills.');
+  }
+
+  function removeFestival(index) {
+    if (!requireAdmin()) return;
+    const saved = Core.greetingSettings(state.settings);
+    state.settings.billGreeting = { ...saved, festivals: saved.festivals.filter((_row, at) => at !== index) };
+    saveState(); renderAll(); toast('Festival removed.');
+  }
+
+  function saveGreetingWords(event) {
+    event.preventDefault();
+    if (!requireAdmin()) return;
+    const form = event.currentTarget;
+    state.settings.billGreeting = { ...Core.greetingSettings(state.settings), ...Object.fromEntries(new FormData(form).entries()) };
+    delete form.dataset.changed;
+    saveState(); renderAll(); toast('Words saved.');
+  }
+
   function invoiceHtml(model) {
     const logo = state.settings.logo || 'assets/aadya-logo.png';
     const qr = state.settings.paymentQr;
     const rows = model.rows.length ? model.rows.map((row, index) => `<tr><td>${index + 1}</td><td>${dateLabel(row.date)}</td><td>${escapeHtml(row.item)}${row.notes ? `<br><small>${escapeHtml(row.notes)}</small>` : ''}</td><td>${number(row.quantity)} ${escapeHtml(row.unit)}</td><td>${money(row.rate)}${row.item === 'Milk' ? '/L' : ''}</td><td>${money(row.amount)}</td></tr>`).join('') : '<tr><td colspan="6">No delivery entries for this month.</td></tr>';
-    return `<article class="invoice-paper"><header class="invoice-header"><div class="invoice-brand"><img src="${escapeHtml(logo)}" alt="${escapeHtml(state.settings.businessName)}"><div><h3>${escapeHtml(state.settings.businessName)}</h3><p>${escapeHtml(state.settings.phone)}</p><p>${escapeHtml(state.settings.address)}</p></div></div><div class="invoice-customer"><h4>Invoice for ${escapeHtml(model.customer.name)}</h4>${model.customer.address?.trim() ? `<p class="invoice-address">${escapeHtml(model.customer.address)}</p>` : ''}<p>${escapeHtml(model.customer.phone)}</p><p><strong>${escapeHtml(model.invoiceNumber)}</strong></p></div></header><section class="invoice-total-band"><div><p class="eyebrow">AMOUNT TO PAY</p><h2>${money(model.due)}</h2></div><div class="invoice-meta"><strong>${monthLabel(model.month)}</strong><br>${dateLabel(model.range.start)} - ${dateLabel(model.range.end)}<br>Created: ${dateLabel(todayISO())}</div></section><table class="invoice-table"><thead><tr><th>#</th><th>Date</th><th>Item / Notes</th><th>Quantity</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table><section class="invoice-summary"><div>${qr ? `<div class="payment-box"><img src="${escapeHtml(qr)}" alt="Payment QR"><div><strong>Scan and pay</strong><p>${escapeHtml(state.settings.upiId || 'UPI')}</p></div></div>` : `<div class="payment-box"><div><strong>Payment details</strong><p>${escapeHtml(state.settings.upiId || 'Add a UPI ID or payment QR in Settings.')}</p></div></div>`}</div><div class="totals"><div class="total-row"><span>Bill total</span><strong>${money(model.charges)}</strong></div><div class="total-row"><span>Payments applied to bill</span><strong>- ${money(model.payments)}</strong></div><div class="total-row grand"><span>Amount due</span><strong>${money(model.due)}</strong></div></div></section><footer class="invoice-foot">Thank you for choosing ${escapeHtml(state.settings.businessName)}. Fresh · Clean · Trusted</footer></article>`;
+    return `<article class="invoice-paper"><header class="invoice-header"><div class="invoice-brand"><img src="${escapeHtml(logo)}" alt="${escapeHtml(state.settings.businessName)}"><div><h3>${escapeHtml(state.settings.businessName)}</h3><p>${escapeHtml(state.settings.phone)}</p><p>${escapeHtml(state.settings.address)}</p></div></div><div class="invoice-customer"><h4>Invoice for ${escapeHtml(model.customer.name)}</h4>${model.customer.address?.trim() ? `<p class="invoice-address">${escapeHtml(model.customer.address)}</p>` : ''}<p>${escapeHtml(model.customer.phone)}</p><p><strong>${escapeHtml(model.invoiceNumber)}</strong></p></div></header><section class="invoice-total-band"><div><p class="eyebrow">AMOUNT TO PAY</p><h2>${money(model.due)}</h2></div><div class="invoice-meta"><strong>${monthLabel(model.month)}</strong><br>${dateLabel(model.range.start)} - ${dateLabel(model.range.end)}<br>Created: ${dateLabel(todayISO())}</div></section><table class="invoice-table"><thead><tr><th>#</th><th>Date</th><th>Item / Notes</th><th>Quantity</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table><section class="invoice-summary"><div>${qr ? `<div class="payment-box"><img src="${escapeHtml(qr)}" alt="Payment QR"><div><strong>Scan and pay</strong><p>${escapeHtml(state.settings.upiId || 'UPI')}</p></div></div>` : `<div class="payment-box"><div><strong>Payment details</strong><p>${escapeHtml(state.settings.upiId || 'Add a UPI ID or payment QR in Settings.')}</p></div></div>`}</div><div class="totals"><div class="total-row"><span>Bill total</span><strong>${money(model.charges)}</strong></div><div class="total-row"><span>Payments applied to bill</span><strong>- ${money(model.payments)}</strong></div><div class="total-row grand"><span>Amount due</span><strong>${money(model.due)}</strong></div></div></section>${model.greeting ? `<section class="invoice-greeting">${greetingHtml(model.greeting)}</section>` : ''}<footer class="invoice-foot">Thank you for choosing ${escapeHtml(state.settings.businessName)}. Fresh · Clean · Trusted</footer></article>`;
   }
 
   function renderInvoiceArea() {
@@ -1389,7 +1441,7 @@
     const billDate = $('#billDate').value;
     Core.validateRange(start, end);
     if (!Core.validDate(billDate)) throw new Error('Choose a valid bill date.');
-    return Core.selectedSummaries(state, selectedBillCustomers, start, end).map(model => ({ ...model, billDate, invoiceNumber: periodInvoiceNumber(model.customer.id, start, end) }));
+    return Core.selectedSummaries(state, selectedBillCustomers, start, end).map(model => ({ ...model, billDate, invoiceNumber: periodInvoiceNumber(model.customer.id, start, end), greeting: Core.billGreeting(state.settings, billDate) }));
   }
 
   function milkRateLabel(model, currency = money) {
@@ -1400,7 +1452,7 @@
 
   function compactBillHtml(model) {
     const s = state.settings;
-    return `<article class="compact-bill"><header class="compact-brand"><img src="${escapeHtml(s.logo || 'assets/aadya-logo.png')}" alt="${escapeHtml(s.businessName)}"><div><strong>${escapeHtml(s.businessName)}</strong><span>${escapeHtml(s.phone)}</span><span>Bill: ${escapeHtml(model.invoiceNumber)} · ${escapeHtml(dateLabel(model.billDate))}</span></div></header><h4 class="compact-customer">${escapeHtml(model.customer.name)}</h4>${model.customer.address?.trim() ? `<p class="compact-address">${escapeHtml(model.customer.address)}</p>` : ''}<p class="compact-period">${escapeHtml(dateLabel(model.range.start))} to ${escapeHtml(dateLabel(model.range.end))}</p><dl class="compact-facts"><div><dt>Total milk</dt><dd>${number(model.milkLitres)} L</dd></div><div><dt>Milk rate</dt><dd>${escapeHtml(milkRateLabel(model))}</dd></div><div><dt>Milk amount</dt><dd>${money(model.milkAmount)}</dd></div><div><dt>Curd / other</dt><dd>${money(model.curdAmount)} / ${money(model.otherAmount)}</dd></div></dl><div class="compact-payment"><div class="compact-totals"><div><span>Bill total</span><strong>${money(model.charges)}</strong></div><div><span>Received</span><strong>${money(model.payments)}</strong></div><div class="compact-due"><span>Amount to pay</span><strong>${money(model.due)}</strong></div>${model.credit > 0 ? `<small>Credit in period: ${money(model.credit)}</small>` : ''}</div>${s.paymentQr ? `<div class="compact-qr"><img src="${escapeHtml(s.paymentQr)}" alt="Payment QR"><span>Scan & pay</span></div>` : `<div class="compact-upi"><strong>Payment</strong><span>${escapeHtml(s.upiId || s.phone || 'Contact Aadya Farms')}</span></div>`}</div><footer class="compact-footer">${s.upiId && s.paymentQr ? escapeHtml(s.upiId) + ' · ' : ''}Thank you for choosing ${escapeHtml(s.businessName)}.</footer></article>`;
+    return `<article class="compact-bill"><header class="compact-brand"><img src="${escapeHtml(s.logo || 'assets/aadya-logo.png')}" alt="${escapeHtml(s.businessName)}"><div><strong>${escapeHtml(s.businessName)}</strong><span>${escapeHtml(s.phone)}</span><span>Bill: ${escapeHtml(model.invoiceNumber)} · ${escapeHtml(dateLabel(model.billDate))}</span></div></header><h4 class="compact-customer">${escapeHtml(model.customer.name)}</h4>${model.customer.address?.trim() ? `<p class="compact-address">${escapeHtml(model.customer.address)}</p>` : ''}<p class="compact-period">${escapeHtml(dateLabel(model.range.start))} to ${escapeHtml(dateLabel(model.range.end))}</p><dl class="compact-facts"><div><dt>Total milk</dt><dd>${number(model.milkLitres)} L</dd></div><div><dt>Milk rate</dt><dd>${escapeHtml(milkRateLabel(model))}</dd></div><div><dt>Milk amount</dt><dd>${money(model.milkAmount)}</dd></div><div><dt>Curd / other</dt><dd>${money(model.curdAmount)} / ${money(model.otherAmount)}</dd></div></dl><div class="compact-payment"><div class="compact-totals"><div><span>Bill total</span><strong>${money(model.charges)}</strong></div><div><span>Received</span><strong>${money(model.payments)}</strong></div><div class="compact-due"><span>Amount to pay</span><strong>${money(model.due)}</strong></div>${model.credit > 0 ? `<small>Credit in period: ${money(model.credit)}</small>` : model.greeting && s.upiId && s.paymentQr ? `<small>UPI: ${escapeHtml(s.upiId)}</small>` : ''}</div>${s.paymentQr ? `<div class="compact-qr"><img src="${escapeHtml(s.paymentQr)}" alt="Payment QR"><span>Scan & pay</span></div>` : `<div class="compact-upi"><strong>Payment</strong><span>${escapeHtml(s.upiId || s.phone || 'Contact Aadya Farms')}</span></div>`}</div>${model.greeting ? `<div class="compact-greeting">${greetingHtml(model.greeting)}</div>` : `<footer class="compact-footer">${s.upiId && s.paymentQr ? escapeHtml(s.upiId) + ' · ' : ''}Thank you for choosing ${escapeHtml(s.businessName)}.</footer>`}</article>`;
   }
 
   function compactSheetsHtml(models) {
@@ -1454,7 +1506,7 @@
     pdf.setTitle(`${state.settings.businessName} - 8 bills per A4`);
     pdf.setAuthor(state.settings.businessName);
     const { regular, bold } = await embedInvoiceFonts(pdf);
-    const navy = rgb(.09, .22, .28), teal = rgb(.03, .50, .45), gray = rgb(.36, .42, .45), line = rgb(.75, .84, .83), pale = rgb(.92, .97, .95);
+    const navy = rgb(.09, .22, .28), teal = rgb(.03, .50, .45), gray = rgb(.36, .42, .45), wine = rgb(.50, .06, .13), line = rgb(.75, .84, .83), pale = rgb(.92, .97, .95);
     async function embed(source) {
       const bytes = await imageBytes(source);
       if (!bytes) return null;
@@ -1524,7 +1576,14 @@
         }
         if (model.credit > 0) text(`Credit in this period: ${cash(model.credit)}`, left, 166, 7, bold, teal, totalsRight - left);
         else if (state.settings.upiId) text(`UPI: ${state.settings.upiId}`, left, 167, 6.8, regular, gray, totalsRight - left);
-        text(`Thank you for choosing ${state.settings.businessName}.`, left, height - 7, 6.8, regular, gray);
+        const greeting = pdfGreeting(model.greeting, regular);
+        if (!greeting) text(`Thank you for choosing ${state.settings.businessName}.`, left, height - 7, 6.8, regular, gray);
+        else {
+          if (greeting.wish) text(greeting.wish, left, 176, 7.4, bold, wine, totalsRight - left);
+          let size = 6.6, lines;
+          do { lines = wrapBillText(greeting.invite, width - 18, s => regular.widthOfTextAtSize(s, size)); size -= .2; } while (lines.length > 2 && size > 4.8);
+          lines.slice(0, 2).forEach((s, i) => text(s, left, 183.5 + i * 6.6, size + .2, regular, navy));
+        }
       });
       for (let row = 1; row < 4; row++) {
         const y = pageH - margin - row * height - (row - .5) * gap;
@@ -1577,6 +1636,7 @@
     renderLedger();
     renderSettings();
     if (activeView === 'invoices') renderInvoiceArea();
+    renderGreeting();
     renderBatchBills();
     if (!ticking) renderDailyCustomers();
   }
@@ -1889,12 +1949,22 @@
       drawText(`Rs. ${Number(row.rate).toFixed(2)}`, 410, y, 6.9, regular, navy); drawText(`Rs. ${Number(row.amount).toFixed(2)}`, 485, y, 6.9, bold, wine);
       page.drawLine({ start: { x: margin, y: y - 4.5 }, end: { x: size[0] - margin, y: y - 4.5 }, thickness: .3, color: line }); y -= rowHeight;
     });
-    if (y < 170) { addPage(true); y -= 8; }
+    const greeting = pdfGreeting(model.greeting, regular);
+    if (y < (greeting ? 205 : 170)) { addPage(true); y -= 8; }
     y -= 14;
     if (qrImage) { const dims = qrImage.scaleToFit(72, 72); page.drawImage(qrImage, { x: margin, y: y - dims.height, width: dims.width, height: dims.height }); drawText('Scan and pay', margin + 84, y - 18, 10, bold, teal); drawText(state.settings.upiId || 'UPI', margin + 84, y - 35, 8, regular, gray); }
     else { drawText('Payment', margin, y - 12, 9, bold, teal); drawText(state.settings.upiId || 'Add UPI details in Settings', margin, y - 29, 8, regular, gray); }
     const tx = 376; drawText('Bill total', tx, y, 8.5, regular, gray); drawText(`Rs. ${model.charges.toFixed(2)}`, 487, y, 8.5, bold, navy); drawText('Payments applied', tx, y - 20, 8.5, regular, gray); drawText(`- Rs. ${model.payments.toFixed(2)}`, 487, y - 20, 8.5, bold, teal);
     page.drawLine({ start: { x: tx, y: y - 31 }, end: { x: size[0] - margin, y: y - 31 }, thickness: 1, color: navy }); drawText('Amount due', tx, y - 49, 10, bold, navy); drawText(`Rs. ${model.due.toFixed(2)}`, 475, y - 49, 11, bold, wine);
+    if (greeting) {
+      const wide = size[0] - margin * 2, center = (text, yPos, sizePt, font, color) => drawText(text, (size[0] - font.widthOfTextAtSize(text, sizePt)) / 2, yPos, sizePt, font, color);
+      const fit = (text, sizePt, font) => { while (sizePt > 6 && font.widthOfTextAtSize(text, sizePt) > wide - 20) sizePt -= .25; return sizePt; };
+      const inviteLines = wrapBillText(greeting.invite, wide - 20, s => regular.widthOfTextAtSize(s, 8)).slice(0, 2);
+      const boxHeight = (greeting.wish ? 18 : 6) + inviteLines.length * 11 + 4;
+      page.drawRectangle({ x: margin, y: 54, width: wide, height: boxHeight, color: rgb(1, .97, .91), borderColor: rgb(.95, .69, .40), borderWidth: .6 });
+      if (greeting.wish) center(greeting.wish, 54 + boxHeight - 14, fit(greeting.wish, 11, bold), bold, wine);
+      inviteLines.forEach((text, index) => center(text, 54 + 7 + (inviteLines.length - 1 - index) * 11, 8, regular, navy));
+    }
     page.drawLine({ start: { x: margin, y: 45 }, end: { x: size[0] - margin, y: 45 }, thickness: .5, color: line }); drawText(`Thank you for choosing ${state.settings.businessName}. Fresh - Clean - Trusted`, margin, 28, 8, regular, gray);
     return new Blob([await pdf.save()], { type: 'application/pdf' });
   }
@@ -1951,7 +2021,11 @@
     context.font = '21px system-ui, sans-serif';
     const contactLines = [...wrapBillText(model.customer.address, 700, s => context.measureText(s).width), model.customer.phone].filter(Boolean);
     const extraHeight = Math.max(0, contactLines.length - 1) * 28;
-    const height = extraHeight + Math.max(1100, 520 + rowHeights.reduce((sum, value) => sum + value, 0) + 410);
+    const greeting = model.greeting;
+    context.font = '22px system-ui, sans-serif';
+    const inviteLines = greeting ? wrapBillText(greeting.invite, width - 224, s => context.measureText(s).width) : [];
+    const greetingHeight = greeting ? (greeting.wish ? 62 : 22) + inviteLines.length * 32 + 12 : 0;
+    const height = extraHeight + (greeting ? greetingHeight + 24 : 0) + Math.max(1100, 520 + rowHeights.reduce((sum, value) => sum + value, 0) + 410);
     if (height > 14000) throw new Error('This bill is too long for one image. Download the PDF instead.');
     const scale = Math.min(2, 16000 / height, Math.sqrt(16000000 / (width * height)));
     canvas.width = Math.ceil(width * scale); canvas.height = Math.ceil(height * scale);
@@ -2016,6 +2090,15 @@
     context.textAlign = 'right'; context.fillStyle = colors.ink; context.font = '700 23px system-ui, sans-serif'; context.fillText(money(model.charges), right, y + 28); context.fillStyle = colors.teal; context.fillText(`− ${money(model.payments)}`, right, y + 72);
     context.strokeStyle = colors.ink; context.lineWidth = 2; context.beginPath(); context.moveTo(summaryX, y + 94); context.lineTo(right, y + 94); context.stroke();
     context.textAlign = 'left'; context.fillStyle = colors.ink; context.font = '800 25px system-ui, sans-serif'; context.fillText('Amount due', summaryX, y + 136); context.textAlign = 'right'; context.fillStyle = colors.wine; context.font = '800 29px system-ui, sans-serif'; context.fillText(money(model.due), right, y + 136);
+    if (greeting) {
+      const top = height - 116 - greetingHeight;
+      context.fillStyle = '#fff7e8'; context.fillRect(margin, top, contentWidth, greetingHeight);
+      context.strokeStyle = '#f2b166'; context.lineWidth = 2; context.strokeRect(margin, top, contentWidth, greetingHeight);
+      context.textAlign = 'center'; context.fillStyle = colors.wine; context.font = '800 29px system-ui, sans-serif';
+      if (greeting.wish) context.fillText(fitCanvasText(context, greeting.wish, contentWidth - 60), width / 2, top + 42);
+      context.fillStyle = colors.ink; context.font = '22px system-ui, sans-serif';
+      inviteLines.forEach((text, index) => context.fillText(text, width / 2, top + (greeting.wish ? 62 : 22) + 20 + index * 32));
+    }
     context.strokeStyle = colors.line; context.lineWidth = 1; context.beginPath(); context.moveTo(margin, height - 92); context.lineTo(right, height - 92); context.stroke();
     context.textAlign = 'center'; context.fillStyle = colors.muted; context.font = '20px system-ui, sans-serif'; context.fillText(`Thank you for choosing ${state.settings.businessName}. Fresh · Clean · Trusted`, width / 2, height - 48);
     return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not create the bill image.')), 'image/png'));
@@ -2190,6 +2273,12 @@
     $('#dailyCustomerRows').addEventListener('change', event => { if (event.target.name === 'selected') updateDailyStatus(); });
     $$('[data-entry-mode]').forEach(button => button.addEventListener('click', () => { $$('[data-entry-mode]').forEach(item => item.classList.toggle('active', item === button)); $('#entryDailyPanel').hidden = button.dataset.entryMode !== 'daily'; $('#entryRangePanel').hidden = button.dataset.entryMode !== 'range'; $('#entryCsvPanel').hidden = button.dataset.entryMode !== 'csv'; $('#entryPaymentPanel').hidden = button.dataset.entryMode !== 'payment'; }));
     $('#settingsForm').addEventListener('submit', event => { event.preventDefault(); if (!requireAdmin()) return; const values = Object.fromEntries(new FormData(event.currentTarget).entries()); state.settings = { ...state.settings, ...values, defaultMilkRate: Number(values.defaultMilkRate || 0) }; saveState(); renderAll(); toast('Settings saved.'); });
+    $('#greetingForm').addEventListener('input', event => { event.currentTarget.dataset.changed = '1'; renderGreeting(); });
+    $('#greetingForm').addEventListener('submit', saveGreetingWords);
+    $('#festivalForm').addEventListener('submit', addFestival);
+    $('#festivalForm').addEventListener('input', renderGreeting);
+    $('#festivalList').addEventListener('click', event => { const button = event.target.closest('[data-remove-festival]'); if (button) removeFestival(Number(button.dataset.removeFestival)); });
+    $('#greetingReset').addEventListener('click', () => { const form = $('#greetingForm'); form.elements.wish.value = Core.GREETING.wish; form.elements.invite.value = Core.GREETING.invite; form.dataset.changed = '1'; renderGreeting(); });
     $('#logoFile').addEventListener('change', async event => { if (!requireAdmin()) return; const file = event.target.files[0]; if (file) { state.settings.logo = await compressImage(file); saveState(); renderSettings(); toast('Logo updated.'); } });
     $('#qrFile').addEventListener('change', async event => { if (!requireAdmin()) return; const file = event.target.files[0]; if (file) { state.settings.paymentQr = await compressImage(file, 650); saveState(); renderSettings(); toast('Payment QR updated.'); } });
     $('#restoreFile').addEventListener('change', event => { const file = event.target.files[0]; if (file) restoreData(file); });

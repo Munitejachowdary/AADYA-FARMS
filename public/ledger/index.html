@@ -9,8 +9,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=5">
   <link rel="apple-touch-icon" href="assets/aadya-logo.png?v=5">
-  <link rel="stylesheet" href="styles.css?v=20">
-  <link rel="stylesheet" href="bills.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=21">
+  <link rel="stylesheet" href="bills.css?v=6">
 </head>
 <body data-role="loading">
   <p id="authStatus" role="status">Checking access…</p>
@@ -240,6 +240,23 @@
       <section class="view" id="view-invoices" data-page="invoices">
         <div class="page-head"><div><p class="eyebrow">INVOICES</p><h2>Monthly bills</h2><p class="muted">Dates are always shown from the 1st to the end of the month.</p></div></div>
         <div class="invoice-mode-switch" role="group" aria-label="Bill format"><button class="btn primary" type="button" data-invoice-mode="detailed" aria-pressed="true">Detailed invoice</button><button class="btn ghost" type="button" data-invoice-mode="slips" aria-pressed="false">Print bills · 8 per A4</button></div>
+        <details class="panel greeting-panel" id="greetingPanel" data-admin-only hidden>
+          <summary><span><strong>Festival wishes on bills</strong><small id="greetingStatus"></small></span></summary>
+          <form id="festivalForm" class="form-grid">
+            <label class="span-2">Festival name<input name="name" maxlength="40" required placeholder="e.g. Sankranti"></label>
+            <label>Show on bills from<input name="from" type="date" required></label>
+            <label>Last day to show<input name="until" type="date" required></label>
+            <div class="span-2 form-actions"><button class="btn primary" type="submit">+ Add festival</button></div>
+          </form>
+          <div id="festivalList" class="send-queue"></div>
+          <form id="greetingForm" class="form-grid">
+            <label class="span-2">Wishes<input name="wish" maxlength="90"></label>
+            <label class="span-2">Invitation<textarea name="invite" rows="2" maxlength="160"></textarea></label>
+            <p class="field-help span-2">{festival}, {business} and {phone} are filled in for you. Leave a box empty to leave that line out. The PDF can show English letters only.</p>
+            <div class="span-2 greeting-sample" id="greetingSample" aria-live="polite"></div>
+            <div class="span-2 form-actions"><button class="btn primary" type="submit">Save words</button><button class="btn ghost" type="button" id="greetingReset">Use the original words</button></div>
+          </form>
+        </details>
         <section id="batchBillsPanel" hidden>
           <div class="panel">
             <div class="panel-head wrap"><div><p class="eyebrow">COMPACT CUSTOMER BILLS</p><h3>8 bills on one A4 sheet</h3></div><span class="tag">2 columns × 4 rows</span></div>
@@ -394,8 +411,8 @@
   <div id="toast" class="toast no-print" role="status" aria-live="polite"></div>
   <dialog id="confirmDialog"><form method="dialog"><h3 id="dialogTitle">Confirm</h3><p id="dialogText"></p><div class="dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn danger-btn" id="dialogConfirm" value="confirm">Continue</button></div></form></dialog>
   <dialog id="shareHelpDialog"><form method="dialog"><h3>Share the bill image from your phone</h3><p>This browser cannot attach the bill image to its sharing screen, so the image was downloaded instead. Open WhatsApp and attach the downloaded PNG image to the customer.</p><div class="dialog-actions"><button class="btn whatsapp" value="ok">OK</button></div></form></dialog>
-  <script src="assets/pdf-lib.min.js"></script><script src="assets/fontkit.umd.min.js"></script><script src="assets/pdf-fonts.js"></script><script src="ledger-core.js?v=20"></script><script src="ledger-sync.js?v=20"></script><script src="app.js?v=20"></script>
-  <link rel="stylesheet" href="mobile-navigation.css?v=20">
-  <script src="mobile-navigation.js?v=20"></script>
+  <script src="assets/pdf-lib.min.js"></script><script src="assets/fontkit.umd.min.js"></script><script src="assets/pdf-fonts.js"></script><script src="ledger-core.js?v=21"></script><script src="ledger-sync.js?v=21"></script><script src="app.js?v=21"></script>
+  <link rel="stylesheet" href="mobile-navigation.css?v=21">
+  <script src="mobile-navigation.js?v=21"></script>
 </body>
 </html>

@@ -254,6 +254,43 @@
     }).filter(row => row.total > 0).sort((a, b) => b.total - a.total);
   }
 
+  // Wishes on bills. The farm adds each festival and the days it should show; there are none by default.
+  const GREETING = {
+    wish: 'Wishing you and your family a happy {festival}!',
+    invite: 'We would love to celebrate {festival} with you. Add your loved ones to our {business} family: {phone}'
+  };
+
+  function greetingSettings(settings) {
+    const saved = settings?.billGreeting || {};
+    const tidy = (value, limit) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit);
+    const festivals = (Array.isArray(saved.festivals) ? saved.festivals : []).map(row => ({ name: tidy(row?.name, 40), from: row?.from, until: row?.until }))
+      .filter(row => row.name && validDate(row.from) && validDate(row.until) && row.from <= row.until)
+      .sort((a, b) => a.until.localeCompare(b.until) || a.from.localeCompare(b.from));
+    return { festivals, wish: tidy(saved.wish ?? GREETING.wish, 90), invite: tidy(saved.invite ?? GREETING.invite, 160) };
+  }
+
+  function addFestival(settings, { name, from, until }) {
+    const clean = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length > 40) throw new Error('Enter the festival name, up to 40 letters.');
+    if (!validDate(from) || !validDate(until)) throw new Error('Choose both dates.');
+    if (until < from) throw new Error('The last day must be on or after the first day.');
+    const saved = greetingSettings(settings);
+    if (saved.festivals.some(row => row.name.toLowerCase() === clean.toLowerCase() && row.from <= until && row.until >= from)) throw new Error('This festival is already added for these dates.');
+    if (saved.festivals.length >= 30) throw new Error('Remove an old festival first.');
+    settings.billGreeting = { ...saved, festivals: [...saved.festivals, { name: clean, from, until }] };
+  }
+
+  // The wishes for a bill made on "date", or null. If two festivals overlap, the one that ends first shows.
+  function billGreeting(settings, date) {
+    const { festivals, wish, invite } = greetingSettings(settings);
+    const name = festivals.find(row => row.from <= date && row.until >= date)?.name;
+    if (!name) return null;
+    const values = { festival: name, business: settings.businessName || '', phone: settings.phone || '' };
+    const fill = text => text.replace(/\{(festival|business|phone)\}/g, (_match, key) => values[key]).trim();
+    const greeting = { festival: name, wish: fill(wish), invite: fill(invite) };
+    return greeting.wish || greeting.invite ? greeting : null;
+  }
+
   // WhatsApp needs the country code. Numbers are usually saved as ten digits.
   function whatsAppNumber(phone) {
     const digits = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -304,7 +341,7 @@
       .map(customer => ({ customer, done: delivered.has(customer.id) }));
   }
 
-  const api = { outstanding, whatsAppNumber, routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
+  const api = { GREETING, greetingSettings, addFestival, billGreeting, outstanding, whatsAppNumber, routeCustomers, rideStops, round, validDate, validateRange, customerLabel, matchesCustomer, saveCustomer, paymentBillMonth, paymentRecords, addPayment, removePayment, setPaymentBillMonth, periodSummary, selectedSummaries, sheetGroups,
     supplyPauseRecords, addSupplyPause, removeSupplyPause, activeSupplyPause, addDailyEntries, markBottleReturned,
     saveFarmer, addFarmerCollection, farmerCollectionRecords, removeFarmerCollection, addFarmerPayment, farmerPaymentRecords, removeFarmerPayment, farmerMonthSummary, farmerMonthSummaries };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -356,3 +356,27 @@ test('the dues list adds up all months and lists the unpaid ones', () => {
   assert.deepEqual(core.outstanding(data).map(row => [row.customer.id, row.total, row.months]), [
     ['b', 900, [{ month: '2026-12', due: 900 }]], ['a', 180.2, [{ month: '2026-11', due: 200.2 }]]]);
 });
+
+test('bills carry wishes only for a festival the farm added', () => {
+  const settings = { businessName: 'Aadya Farms', phone: '1234567890' };
+  assert.equal(core.billGreeting(settings, '2027-01-14'), null, 'nothing is automatic');
+  core.addFestival(settings, { name: '  Sankranti ', from: '2027-01-05', until: '2027-01-15' });
+  core.addFestival(settings, { name: 'Bhogi', from: '2027-01-10', until: '2027-01-14' });
+  assert.deepEqual(core.billGreeting(settings, '2027-01-05'), { festival: 'Sankranti', wish: 'Wishing you and your family a happy Sankranti!',
+    invite: 'We would love to celebrate Sankranti with you. Add your loved ones to our Aadya Farms family: 1234567890' });
+  for (const [date, name] of [['2027-01-04', undefined], ['2027-01-12', 'Bhogi'], ['2027-01-15', 'Sankranti'], ['2027-01-16', undefined], ['bad', undefined]]) assert.equal(core.billGreeting(settings, date)?.festival, name, date);
+  for (const [row, reason] of [[{ name: ' ', from: '2027-01-05', until: '2027-01-15' }, /festival name/], [{ name: 'X', from: '', until: '2027-01-15' }, /both dates/],
+    [{ name: 'X', from: '2027-02-05', until: '2027-01-15' }, /last day/], [{ name: 'sankranti', from: '2027-01-15', until: '2027-01-20' }, /already added/]]) assert.throws(() => core.addFestival(settings, row), reason);
+  const words = { ...settings, billGreeting: { ...settings.billGreeting, wish: 'Hi {festival} {name}', invite: '' } };
+  assert.deepEqual(core.billGreeting(words, '2027-01-15'), { festival: 'Sankranti', wish: 'Hi Sankranti {name}', invite: '' });
+  assert.equal(core.billGreeting({ ...words, billGreeting: { ...words.billGreeting, wish: '' } }, '2027-01-15'), null);
+  for (const odd of [null, 'x', { festivals: 'x' }, { festivals: [null, 5, { name: {} }], wish: { a: 1 } }]) assert.equal(core.billGreeting({ billGreeting: odd }, '2027-01-15'), null);
+  const app = require('../public/ledger/app.js');
+  const data = fixture();
+  data.settings = { ...app.defaultState().settings, billGreeting: { festivals: [{ name: '<img src=x onerror=alert(1)>', from: '2000-01-01', until: '2999-01-01' }], wish: '<script>{festival}', invite: '"><b>' } };
+  data.invoiceNumbers = {};
+  app.setStateForTest(data);
+  const html = app.invoiceHtml(app.invoiceModel('a', '2026-09'));
+  assert.match(html, /invoice-greeting/);
+  assert.doesNotMatch(html, /<script>|<img src=x|<b>/);
+});
